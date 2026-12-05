@@ -1,0 +1,314 @@
+/* Shared geometry for FlowType Notebook controls. Inline citations follow the surrounding prose. */
+html.ft-native-skin {
+  --ft-button-height: 32px;
+  --ft-button-radius: var(--jp-border-radius, 2px);
+  --ft-button-text: var(--jp-ui-font-size1);
+}
+@media (max-width:700px), (pointer:coarse) {
+  html.ft-native-skin { --ft-button-height: 44px; }
+}
+
+/* Component sheets also style these controls. Keep their layout and visibility,
+   and give the shared control properties precedence over historical overrides. */
+@layer flowtype-controls {
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+    .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
+    button:not(.ft-explain-cell-link) {
+    box-sizing:border-box !important;
+    min-height:var(--ft-button-height) !important;
+    height:auto !important;
+    border-radius:var(--ft-button-radius) !important;
+    font-family:var(--jp-ui-font-family) !important;
+    font-size:var(--ft-button-text) !important;
+    line-height:1.25 !important;
+    align-items:center !important;
+  }
+
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+    .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
+    button:focus-visible {
+    outline:2px solid var(--jp-brand-color1) !important;
+    outline-offset:-2px !important;
+  }
+
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+    .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
+    button:where(:not(.ft-explain-cell-link,[role=tab],.ft-connection-item,.ft-history-entry)) {
+    border:1px solid transparent !important;
+    color:var(--jp-ui-font-color1) !important;
+    background:transparent !important;
+    box-shadow:none !important;
+    justify-content:center;
+  }
+
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+    .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
+    button:where(:not(.ft-explain-cell-link,[role=tab],.ft-connection-item,.ft-history-entry)):where(:hover:enabled) {
+    background:var(--jp-layout-color2) !important;
+  }
+
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+    .jp-Dialog-content:has(.ft-settings,.ft-history))
+    button:is(.ft-managed-generate,.ft-managed-accept,.jp-mod-accept):not(:disabled) {
+    background:var(--jp-brand-color1) !important;
+    border-color:var(--jp-brand-color1) !important;
+    color:var(--jp-ui-inverse-font-color1) !important;
+  }
+
+  html.ft-native-skin :is(.ft-managed-bar:has(.ft-managed-accept:not([hidden])),.ft-phone-actions:has(.ft-managed-accept:not([hidden]))) button.ft-managed-generate,
+  html.ft-native-skin .ft-managed-bar .ft-managed-extra-panel button[aria-pressed=true] {
+    background:var(--jp-layout-color2) !important;
+    color:var(--jp-ui-font-color1) !important;
+    border-color:transparent !important;
+  }
+  html.ft-native-skin :is(.ft-managed-bar,.ft-phone-actions) button.ft-managed-generate.ft-stopping {
+    background:var(--jp-error-color1) !important;color:var(--jp-ui-inverse-font-color1) !important;
+  }
+  html.ft-native-skin :is(.ft-task-close,.ft-close,.ft-inline-edit-close,.ft-managed-more,.ft-phone-return,
+    .ft-secret-reveal,.ft-model-browse):is(button):not(.ft-cell-ask-toolbar) {
+    width:var(--ft-button-height) !important;
+    min-width:var(--ft-button-height) !important;
+    padding:0 !important;
+  }
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,.ft-settings,.ft-history)
+    button > svg {vertical-align:middle;flex-shrink:0;}
+  html.ft-native-skin :is(.ft-select-option,.ft-model-option) {
+    box-sizing:border-box;min-height:var(--ft-button-height) !important;
+    border-radius:var(--ft-button-radius) !important;
+  }
+}
+
+@media(max-width:700px){
+ html.ft-native-skin .ft-managed-bar .ft-managed-extra-panel > button.ft-managed-connection {
+  justify-content:flex-start !important;column-gap:6px !important;padding-right:24px !important;
+ }
+ html.ft-native-skin .ft-managed-extra-panel .ft-managed-connection-label {margin-inline:0 !important;text-align:left;}
+ html.ft-native-skin .ft-managed-bar .ft-managed-extra-panel > .ft-managed-context {
+  display:grid !important;grid-template-columns:minmax(0,1fr);justify-content:stretch !important;justify-items:stretch;
+ }
+ html.ft-native-skin .ft-managed-extra-panel .ft-managed-context > .ft-select-menu,
+ html.ft-native-skin .ft-managed-extra-panel .ft-managed-context .ft-select-trigger {width:100% !important;max-width:none !important;}
+ html.ft-native-skin .ft-settings .ft-settings-editor > .ft-settings-panel {padding-inline:0 !important;}
+ html.ft-native-skin .ft-settings details > summary {min-height:44px;box-sizing:border-box;align-content:center;margin-block:0;}
+ html.ft-native-skin .ft-settings .ft-remember-row .ft-switch-field {width:100%;min-height:44px !important;justify-content:flex-start;}
+ html.ft-native-skin .ft-settings button.ft-secret-reveal,
+ html.ft-native-skin .ft-history-heading button.ft-close {display:inline-flex !important;align-items:center !important;justify-content:center !important;}
+ html.ft-native-skin .ft-cell-proposal > .ft-managed-result-head {
+  padding-inline:8px !important;
+ }
+ html.ft-native-skin .ft-cell-proposal > .ft-managed-result-head::before {display:none;}
+ html.ft-native-skin .ft-cell-proposal .ft-managed-count {margin-inline-start:auto;text-align:end;}
+ html.ft-native-skin .ft-ask-window .ft-explain-workspace.ft-answer-only .ft-managed-md {padding-bottom:calc(var(--ft-button-height) + 16px) !important;}
+ html.ft-native-skin .ft-history-heading .ft-history-count {margin-inline-start:0;}
+ html.ft-native-skin .ft-history-heading .ft-close {margin-inline-start:auto;}
+ html.ft-native-skin :is(.ft-managed-bar,.ft-phone-actions,.ft-cell-proposal,.ft-settings,.ft-history)
+ button :is(svg):not(.ft-mark-icon) {width:16px;height:16px;}
+}
+
+@media(max-width:700px){
+ html.ft-native-skin .jp-Dialog-content:has(.ft-history) .jp-Dialog-footer button {
+  padding-block:0 !important;height:var(--ft-button-height) !important;box-shadow:none !important;
+ }
+}
+
+html.ft-native-skin .ft-managed-bar .ft-managed-extra-panel {border:0 !important;box-shadow:none !important;}
+html.ft-native-skin .ft-settings :is(.ft-secret-control,.ft-model-control) {padding-inline-end:0 !important;}
+html.ft-native-skin .ft-settings :is(.ft-secret-reveal,.ft-model-browse) {padding:0 !important;margin-inline-end:0;}
+html.ft-native-skin .ft-settings :is(.ft-slider-field,.ft-slider-row input[type=range]) {border:0 !important;box-shadow:none !important;}
+html.ft-native-skin .ft-settings .ft-regex-rule {border-radius:var(--jp-border-radius,2px);}
+@media(max-width:700px){
+ html.ft-native-skin .ft-ask-window:has(.ft-managed-bar[data-options-open=true]),
+ html.ft-native-skin .ft-managed-bar[data-options-open=true] .ft-phone-header {border:0 !important;box-shadow:none !important;}
+ html.ft-native-skin .ft-managed-bar[data-options-open=true] .ft-managed-extra-panel {gap:4px;}
+ html.ft-native-skin .ft-settings :is(.ft-mobile-select-shell,.ft-connection-name,.ft-connection-name input) {width:100%;min-width:0;box-sizing:border-box;}
+}
+
+/* Native toolbar buttons keep their compact desktop slot and larger touch target. */
+@layer flowtype-controls {
+ html.ft-native-skin :is(button.ft-cell-ask,button.ft-cell-select,.ft-cell-select-actions button,button.ft-select-trigger) {
+  border-radius:var(--jp-border-radius,2px) !important;
+ }
+ html.ft-native-skin .ft-cell-entry-rail :is(button.ft-cell-ask-float,button.ft-cell-select) {
+  display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  height:44px;min-height:44px;color:var(--jp-ui-font-color1);
+  background:transparent !important;border:1px solid transparent !important;
+  filter:none;box-shadow:none !important;transform:none;
+ }
+ html.ft-native-skin .ft-cell-entry-rail :is(button.ft-cell-ask-float,button.ft-cell-select):hover {
+  background:var(--jp-layout-color2) !important;
+ }
+}
+html.ft-native-skin .ft-cell-ask .ft-glyph-icon,
+html.ft-native-skin .ft-cell-ask .ft-glyph-icon svg {
+ display:block;width:16px;height:16px;flex:none;
+}
+html.ft-native-skin .ft-cell-entry-rail .ft-cell-ask-float .ft-glyph-icon,
+html.ft-native-skin .ft-cell-entry-rail .ft-cell-ask-float .ft-glyph-icon svg {
+ width:24px;height:24px;
+}
+html.ft-native-skin .ft-ask-window .ft-answer-only .ft-explain-toolbar {
+ display:flex !important;flex-wrap:wrap;align-items:center;justify-content:space-between;
+ height:auto !important;gap:4px 8px;padding-block:2px !important;
+}
+html.ft-native-skin .ft-answer-only .ft-explain-toolbar > strong {
+ min-width:0;white-space:normal;overflow-wrap:anywhere;
+}
+html.ft-native-skin .ft-answer-only .ft-explain-toolbar > .ft-managed-result-actions {
+ position:static;flex:0 0 auto;margin-inline-start:auto;
+}
+
+@media(min-width:701px){
+ @layer flowtype-controls {
+  html.ft-native-skin .ft-managed-tools button.ft-managed-icon,
+  html.ft-native-skin .ft-settings :is(button.ft-secret-reveal,button.ft-model-browse),
+  html.ft-native-skin .ft-history-heading button.ft-close {
+   display:inline-flex !important;align-items:center !important;justify-content:center !important;
+   flex:0 0 var(--ft-button-height) !important;width:var(--ft-button-height) !important;
+   min-width:var(--ft-button-height) !important;padding:0 !important;
+  }
+  html.ft-native-skin .ft-history button.ft-history-entry {
+   align-items:flex-start !important;justify-content:flex-start;text-align:start;padding-inline:8px !important;
+  }
+  html.ft-native-skin :is(.ft-managed-bar,.ft-settings,.ft-history,.ft-cell-proposal) button svg:not(.ft-managed-key svg,.ft-mark-icon svg,.ft-select-arrow svg) {
+   width:16px !important;height:16px !important;flex-shrink:0;
+  }
+ }
+ html.ft-native-skin .ft-settings .ft-settings-editor > .ft-settings-panel,
+ html.ft-native-skin .ft-settings .ft-empty-workspace .ft-settings-editor,
+ html.ft-native-skin .ft-settings .ft-empty-connections {padding-inline:0 !important;}
+ html.ft-native-skin .ft-settings details > summary {
+  box-sizing:border-box;min-height:var(--ft-button-height);align-content:center;margin-block:0;
+ }
+ html.ft-native-skin .ft-history-heading .ft-close {margin-inline-start:auto;}
+ html.ft-native-skin .ft-cell-proposal > .ft-managed-result-head {padding-inline:12px !important;}
+ html.ft-native-skin .ft-cell-proposal > .ft-managed-result-head::before {display:none;}
+ html.ft-native-skin .ft-cell-proposal .ft-managed-count {margin-inline-start:auto;}
+}
+
+html.ft-native-skin :is(.ft-cell-ask,.ft-managed-identity-mark) .ft-glyph-icon {color:var(--jp-brand-color1,#2563eb);}
+@layer flowtype-controls {
+ html.ft-native-skin .ft-settings button.ft-select-trigger {border:1px solid var(--jp-border-color1) !important;}
+ html.ft-native-skin .ft-managed-bar button.ft-managed-outputs[aria-pressed=true] {background:var(--jp-layout-color2) !important;}
+}
+.ft-connection-model::before {content:" · ";}
+@media(max-width:700px){
+ html.ft-native-skin .ft-managed-extra-panel .ft-managed-connection-label {
+  display:block;white-space:normal;overflow-wrap:anywhere;overflow:visible;
+ }
+ .ft-connection-model {display:block;color:var(--jp-ui-font-color2);}
+ .ft-connection-model::before {content:none;}
+ .ft-history-title-brand {display:none;}
+}
+
+@media(max-width:360px){
+ html.ft-native-skin .ft-ask-window .ft-explain-workspace .ft-managed-md {padding-inline:4px !important;}
+ html.ft-native-skin .ft-managed-extra-panel .ft-connection-model {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;
+ }
+ html.ft-native-skin .ft-settings .ft-settings-intro,
+ html.ft-native-skin .ft-settings .ft-connections {padding-block:6px;}
+}
+.ft-guidance {max-width:100%;font-size:var(--jp-ui-font-size1);overflow-wrap:anywhere;}
+.ft-guidance summary {cursor:pointer;min-height:var(--ft-button-height);align-content:center;}
+.ft-guidance .ft-select-menu {max-width:100%;}
+
+.ft-blank-line-ghost { white-space:pre-wrap; opacity:.55; pointer-events:none; }
+.ft-cursor-cue button { pointer-events:auto; min-height:32px; color:var(--jp-ui-font-color1); background:var(--jp-layout-color1); border:0; padding:0 8px; }
+
+.ft-file-target { background:var(--jp-editor-selected-background); }
+html.ft-native-skin section.ft-file-ask {
+  box-sizing:border-box; width:100%; white-space:normal; line-height:1.4; font-size:var(--jp-ui-font-size1);
+  margin:0; padding:10px 14px; font-family:var(--jp-ui-font-family);
+  color:var(--jp-ui-font-color1); background:var(--jp-layout-color1);
+}
+.ft-file-meta { display:flex; align-items:center; gap:8px; min-width:0; }
+.ft-file-meta button { flex:none; }
+.ft-file-meta .ft-file-scope,.ft-file-connection { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ft-file-scope { flex:1; font-weight:600; }
+.ft-file-connection { max-width:35%; color:var(--jp-ui-font-color2); }
+.ft-file-answer { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ft-file-ask .ft-managed-result-head button { margin-inline-start:auto; }
+.ft-file-ask .ft-managed-result { margin-inline:0; }
+html.ft-native-skin .ft-file-window section.ft-file-ask {
+  padding:8px 12px !important;
+}
+.ft-file-mark {
+  display:inline-flex; align-items:center; justify-content:center; flex:0 0 16px;
+  width:16px; height:16px;
+}
+.ft-file-ask .ft-file-answer:empty,.ft-file-ask .ft-managed-diff:empty {display:none;}
+.ft-file-ask .ft-managed-result:not([hidden]) {margin-block:0 8px;}
+
+html.ft-native-skin .ft-file-ask .ft-managed-result:not(.ft-explain-pane) {
+  padding:0 !important; margin:0 0 8px !important;
+}
+html.ft-native-skin .ft-file-ask .ft-managed-main {
+  display:grid !important; grid-template-columns:minmax(0,1fr) auto; align-items:center !important;
+  gap:6px 8px !important;
+}
+html.ft-native-skin .ft-file-ask .ft-managed-tabs {grid-area:1/1; justify-self:start; align-self:center;}
+html.ft-native-skin .ft-file-ask .ft-managed-composer-controls {grid-area:1/2; width:auto !important;}
+html.ft-native-skin .ft-file-ask .ft-managed-input {grid-area:2/1/3/-1; min-height:0 !important;}
+html.ft-native-skin .ft-file-ask textarea.ft-managed-prompt {height:3em; min-height:3em !important;}
+.ft-file-ask .ft-file-meta {margin-block-start:6px;}
+.ft-file-ask .ft-file-answer:not(:empty) {padding:8px 10px;}
+@container ft-composer (max-width:340px) {
+  html.ft-native-skin .ft-file-ask .ft-managed-tabs {min-width:0; width:auto !important;}
+  html.ft-native-skin .ft-file-ask .ft-managed-tab {padding-inline:6px !important;}
+  .ft-file-ask .ft-managed-key {display:none;}
+}
+@container ft-composer (max-width:360px) {
+  html.ft-native-skin .ft-file-ask .ft-managed-main {grid-template-columns:1fr auto !important;}
+  html.ft-native-skin .ft-file-ask .ft-managed-tabs {display:flex !important; width:max-content !important;}
+  html.ft-native-skin .ft-file-ask .ft-managed-tab {flex:none !important; width:auto !important; white-space:nowrap;}
+  html.ft-native-skin .ft-file-ask .ft-managed-composer-controls {display:flex !important; justify-content:flex-end;}
+  .ft-file-connection {display:none;}
+}
+@container ft-composer (min-width:248px) and (max-width:480px) {
+  html.ft-native-skin .ft-file-ask .ft-managed-result-head {
+    display:flex !important; align-items:center; flex-wrap:nowrap; gap:4px;
+    padding:2px 8px !important;
+  }
+  html.ft-native-skin .ft-file-ask .ft-managed-result-actions {
+    display:flex; width:auto !important; flex:0 0 auto; gap:2px; margin-inline-start:auto;
+  }
+  html.ft-native-skin .ft-file-ask .ft-managed-result-actions[hidden] {display:none !important;}
+  html.ft-native-skin .ft-file-ask .ft-managed-result-actions button {flex:none !important; width:max-content !important; max-width:none !important; white-space:nowrap !important; padding-inline:6px !important;}
+  html.ft-native-skin .ft-file-ask .ft-managed-main > .ft-managed-input {
+    height:auto !important; min-height:0 !important; padding:6px 10px !important;
+  }
+  html.ft-native-skin .ft-file-ask .ft-managed-input > textarea.ft-managed-prompt {
+    height:3em !important; min-height:3em !important;
+  }
+}
+
+.ft-file-return {display:none !important;}
+html.ft-native-skin .ft-file-window[data-placement=floating] .ft-file-return {display:inline-flex !important;}
+html.ft-native-skin .ft-file-anchor > .ft-ask-home {margin:0;}
+html.ft-native-skin .ft-file-window .ft-file-ask > .ft-phone-action-home {min-height:0;}
+html.ft-native-skin .ft-file-window .ft-file-phone-actions {display:none !important;}
+html.ft-native-skin .ft-file-window .ft-file-ask .ft-managed-main > .ft-managed-tabs {display:flex !important;}
+
+.ft-settings .ft-guidance-form {display:grid;gap:20px;}
+.ft-settings .ft-guidance-section,.ft-settings .ft-guidance-skill {display:grid;gap:6px;min-width:0;}
+.ft-settings .ft-guidance-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;}
+.ft-settings .ft-guidance-form :is(.ft-field,.ft-caption) {margin:0;}
+.ft-settings .ft-guidance-form .ft-field {display:grid;gap:6px;}
+.ft-settings .ft-guidance-form :is(input,textarea) {box-sizing:border-box;width:100%;min-width:0;}
+.ft-settings .ft-guidance-form textarea {resize:vertical;}
+.ft-settings .ft-guidance-list:empty {display:none;}
+.ft-settings .ft-guidance-list {display:grid;gap:12px;}
+.ft-settings .ft-guidance-skill {border-top:1px solid var(--jp-border-color2);padding-top:12px;}
+.ft-settings button.ft-guidance-add,.ft-settings button.ft-guidance-remove {padding-inline:10px;min-height:32px;}
+.ft-settings button.ft-guidance-add {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+.ft-settings .ft-guidance-remove {justify-self:end;}
+@media(pointer:coarse) {
+  .ft-settings button.ft-guidance-add,.ft-settings button.ft-guidance-remove {min-height:44px;}
+}
+
+.ft-settings .ft-guidance-assistant {border-top:1px solid var(--jp-border-color2);padding-block-start:8px;}
+.ft-settings .ft-guidance-assistant summary {cursor:pointer;padding-block:6px;}
+.ft-settings .ft-guidance-assistant > :not(summary,[hidden]) {margin-block:6px;}
+.ft-settings .ft-guidance-actions {display:flex;gap:8px;flex-wrap:wrap;}
+.ft-settings .ft-guidance-preview {white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-inline-start:2px solid var(--jp-brand-color1);}
+.ft-settings .ft-guidance-assistant [hidden],.ft-settings .ft-guidance-assistant [role=status]:empty {display:none !important;}

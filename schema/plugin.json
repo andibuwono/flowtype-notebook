@@ -1,0 +1,464 @@
+{
+  "title": "FlowType Notebook",
+  "description": "Notebook suggestions and Ask. Use the Ask gear or FlowType Notebook: Settings and usage in the command palette for connection, API key and usage.",
+  "type": "object",
+  "properties": {
+    "preferences": {
+      "type": "string",
+      "maxLength": 800,
+      "default": "",
+      "title": "Saved Ask and Explain preferences"
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 8,
+      "default": [],
+      "title": "User-authored skills",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 1200
+          }
+        }
+      }
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "title": "Inline suggestions"
+    },
+    "provider": {
+      "type": "string",
+      "default": "openai-compatible",
+      "enum": [
+        "openai-compatible",
+        "octa",
+        "opencode-go",
+        "openrouter",
+        "openai",
+        "deepseek",
+        "groq",
+        "together",
+        "xai"
+      ],
+      "title": "Provider"
+    },
+    "baseURL": {
+      "type": "string",
+      "default": "",
+      "title": "API base URL"
+    },
+    "model": {
+      "type": "string",
+      "default": "",
+      "title": "Model ID"
+    },
+    "headers": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Public custom headers"
+    },
+    "delay": {
+      "type": "number",
+      "default": 500,
+      "minimum": 100,
+      "maximum": 5000,
+      "title": "Completion delay (ms)"
+    },
+    "minimumCharacters": {
+      "type": "number",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 100,
+      "title": "Minimum useful characters"
+    },
+    "before": {
+      "type": "number",
+      "default": 2000,
+      "minimum": 0,
+      "maximum": 16000,
+      "title": "Context before (tokens)"
+    },
+    "after": {
+      "type": "number",
+      "default": 300,
+      "minimum": 0,
+      "maximum": 4000,
+      "title": "Context after (tokens)"
+    },
+    "maxTokens": {
+      "type": "number",
+      "default": 4096,
+      "minimum": 1,
+      "maximum": 16000,
+      "title": "Maximum output tokens"
+    },
+    "temperature": {
+      "type": "number",
+      "default": 0.2,
+      "minimum": 0,
+      "maximum": 2,
+      "title": "Temperature"
+    },
+    "streaming": {
+      "type": "boolean",
+      "default": true,
+      "title": "Stream responses"
+    },
+    "kernelHints": {
+      "type": "boolean",
+      "default": false,
+      "title": "Share current kernel member names with Ask and Explain"
+    },
+    "neighborCells": {
+      "type": "boolean",
+      "default": true,
+      "title": "Inline previous cell context"
+    },
+    "reasoningMode": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "provider-default",
+        "low",
+        "disabled"
+      ],
+      "title": "Reasoning mode"
+    },
+    "contextTokens": {
+      "type": "integer",
+      "default": 2000,
+      "minimum": 0,
+      "maximum": 8000,
+      "title": "Previous cell context (estimated tokens)"
+    },
+    "contextCells": {
+      "type": "integer",
+      "default": 12,
+      "minimum": 0,
+      "maximum": 64,
+      "title": "Maximum previous cells"
+    },
+    "libraryPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 4,
+      "default": [],
+      "title": "Library folders (experimental, Ask only)",
+      "description": "Server-root-relative source folders. Matching excerpts are sent to your provider on Ask. No embeddings or kernel execution."
+    },
+    "askContextScope": {
+      "type": "string",
+      "default": "whole",
+      "enum": [
+        "off",
+        "previous",
+        "surrounding",
+        "whole"
+      ],
+      "title": "Default Ask context"
+    },
+    "askContextTokens": {
+      "type": "integer",
+      "default": 4000,
+      "minimum": 0,
+      "maximum": 1000000,
+      "title": "Ask notebook context (estimated tokens)"
+    },
+    "askEngine": {
+      "type": "string",
+      "default": "pi",
+      "enum": [
+        "direct",
+        "pi"
+      ],
+      "title": "Ask engine"
+    },
+    "piiEnabled": {
+      "type": "boolean",
+      "default": true,
+      "title": "Mask PII before sending"
+    },
+    "piiEmail": {
+      "type": "boolean",
+      "default": true,
+      "title": "Mask email addresses"
+    },
+    "piiPhone": {
+      "type": "boolean",
+      "default": true,
+      "title": "Mask phone-like numbers"
+    },
+    "piiIP": {
+      "type": "boolean",
+      "default": true,
+      "title": "Mask IPv4 addresses"
+    },
+    "piiRules": {
+      "type": "array",
+      "title": "PII regex rules",
+      "description": "RE2 patterns, not /pattern/flags literals. Patterns persist in settings; do not put private values here. Missing rules use common defaults.",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "pattern",
+          "flags",
+          "enabled",
+          "redact"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,23}$"
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "flags": {
+            "type": "string",
+            "pattern": "^[ims]*$"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "redact": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "contextWindow": {
+      "type": "integer",
+      "title": "Configured model context window (tokens)",
+      "description": "Combined input/output capacity. Prefer your gateway-reported limit; otherwise enter a manual ceiling. Estimates are approximate.",
+      "default": 128000,
+      "minimum": 1024,
+      "maximum": 2097152
+    },
+    "activeConnectionId": {
+      "type": "string",
+      "default": "",
+      "title": "Active connection"
+    },
+    "connections": {
+      "type": "array",
+      "default": [],
+      "maxItems": 20,
+      "title": "Saved connections (public configuration only)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "provider",
+          "baseURL",
+          "model",
+          "headers",
+          "contextWindow"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "default": "openai-compatible",
+            "enum": [
+              "openai-compatible",
+              "octa",
+              "opencode-go",
+              "openrouter",
+              "openai",
+              "deepseek",
+              "groq",
+              "together",
+              "xai"
+            ],
+            "title": "Provider"
+          },
+          "baseURL": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "contextWindow": {
+            "type": "integer",
+            "title": "Configured model context window (tokens)",
+            "description": "Combined input/output capacity. Prefer your gateway-reported limit; otherwise enter a manual ceiling. Estimates are approximate.",
+            "minimum": 1024,
+            "maximum": 2097152
+          },
+          "askEngine": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "pi"
+            ],
+            "title": "Ask engine"
+          },
+          "askContextScope": {
+            "type": "string",
+            "enum": [
+              "off",
+              "previous",
+              "surrounding",
+              "whole"
+            ],
+            "title": "Default Ask context"
+          },
+          "askContextTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "title": "Ask notebook context (estimated tokens)"
+          },
+          "libraryPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Library folders (experimental, Ask only)",
+            "description": "Server-root-relative source folders. Matching excerpts are sent to your provider on Ask. No embeddings or kernel execution."
+          },
+          "delay": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 5000,
+            "title": "Completion delay (ms)"
+          },
+          "minimumCharacters": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "title": "Minimum useful characters"
+          },
+          "before": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 16000,
+            "title": "Context before (tokens)"
+          },
+          "after": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 4000,
+            "title": "Context after (tokens)"
+          },
+          "maxTokens": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 16000,
+            "title": "Maximum output tokens"
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "title": "Temperature"
+          },
+          "streaming": {
+            "type": "boolean",
+            "title": "Stream responses"
+          },
+          "kernelHints": {
+            "type": "boolean",
+            "default": false,
+            "title": "Share current kernel member names with Ask and Explain"
+          },
+          "neighborCells": {
+            "type": "boolean",
+            "title": "Inline previous cell context"
+          },
+          "contextTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8000,
+            "title": "Previous cell context (estimated tokens)"
+          },
+          "contextCells": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64,
+            "title": "Maximum previous cells"
+          },
+          "reasoningMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "provider-default",
+              "low",
+              "disabled"
+            ],
+            "title": "Reasoning mode"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "requiresKey": {
+            "type": "boolean",
+            "description": "Only records whether a key is needed; the key itself is never saved here."
+          },
+          "inlineReasoningMode": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "auto",
+              "provider-default",
+              "low",
+              "disabled"
+            ],
+            "title": "Inline reasoning",
+            "default": "inherit"
+          }
+        }
+      }
+    },
+    "inlineReasoningMode": {
+      "type": "string",
+      "enum": [
+        "inherit",
+        "auto",
+        "provider-default",
+        "low",
+        "disabled"
+      ],
+      "title": "Inline reasoning",
+      "default": "inherit"
+    }
+  },
+  "additionalProperties": false
+}

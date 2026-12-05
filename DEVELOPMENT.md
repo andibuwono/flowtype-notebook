@@ -1,0 +1,53 @@
+# Develop FlowType Notebook
+
+Use Node.js 22 and Python 3.11 or newer for development. Run commands from this repository root. The Python package is a prebuilt JupyterLab extension. The extension itself lives in TypeScript.
+
+For AI-assisted changes, follow the repository [agent instructions](AGENTS.md).
+
+## Build and verify
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r scripts/requirements-release.txt
+npm ci
+npm test
+npm run build
+python scripts/check-release.py
+python -m build --no-isolation
+python scripts/check-dist.py
+python -m twine check --strict dist/*
+```
+
+On Windows activate the virtual environment with its Scripts activation script. Install the wheel into the environment running JupyterLab and refresh the browser after restarting. Rebuild the frontend before rebuilding the wheel after a TypeScript change. The packaging hook reuses an existing frontend build.
+
+## Where to make changes
+
+| Area | Entry points |
+| --- | --- |
+| Inline completion | `src/index.ts` registers the Jupyter integration. `src/inline.ts` manages requests and cancellation. `src/completion/` builds the prompt, fits output around the cursor and validates Python. |
+| Ask and Explain | `src/ManagedAsk.ts` owns the card. `src/PiAsk.ts` coordinates Pi requests. `src/AskEdits.ts` validates proposed changes. |
+| Connections and privacy | `src/config.ts`, `src/providers/`, `src/privacy/` and `schema/plugin.json`. Keep profile serialization and the settings form in sync. |
+| Notebook presentation | `src/ui.ts`, `src/CursorCue.ts` and `style/`. Verify keyboard and touch behavior in the notebook. |
+
+## Browser regression checks
+
+In a shell with Python Playwright and Chromium installed, generate a disposable fixture token and start the server in the background. Use the Python environment containing the built extension for the server and the environment containing Playwright for the smoke scripts.
+
+```sh
+export FLOWTYPE_TEST_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+python scripts/serve-test.py &
+# Once the fixture is listening on localhost port 18889:
+python scripts/inline-engine-smoke.py
+fg  # Stop the fixture with Ctrl+C.
+unset FLOWTYPE_TEST_TOKEN
+```
+The smoke test uses synthetic API responses. Stop the fixture when finished. Additional checks cover kernel hints and streamed Ask proposals in `scripts/kernel-hints-smoke.py` and `scripts/ask-streaming-smoke.py`.
+
+Keep the native completion menu usable while a FlowType Notebook ghost is visible. Test Tab → Esc → Alt+Enter, Enter on an indented blank line, and acceptance before existing whitespace. Check the accepted cell text and undo behavior alongside the ghost.
+
+## Next development
+
+The next quality experiment is a small comparison of OCTA Qwen with inline reasoning disabled versus automatic reasoning. Hold the delay at 500 ms. Use the same pandas filter, Python function and Markdown summary in both modes. Record time to first visible text, accepted cell text and reported token usage. Existing automated tests verify the outgoing flags. The latency benefit has yet to be measured.
+
+For a release, choose the GitHub owner and repository, configure Trusted Publishing and validate the wheel using [RELEASING.md](RELEASING.md).

@@ -1,0 +1,19 @@
+node_modules/
+lib/
+.venv/
+dist/
+flowtype_notebook/labextension/
+*.egg-info/
+__pycache__/
+.env
+.env.*
+ui-artifacts/
+
+.mobile-server/
+
+# Local provider, package registry and publishing credentials
+.pypirc
+.npmrc
+*.pem
+*.p12
+*.key

@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-jupyter-builder>=0.10,<1", "jupyterlab>=4.4,<5"]
+build-backend = "hatchling.build"
+
+[project]
+name = "flowtype-notebook"
+version = "0.1.0"
+description = "Frontend-only inline notebook suggestions and selection edits"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{name = "FlowType contributors"}]
+keywords = ["jupyterlab", "notebook", "ai", "autocomplete", "writing"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: Jupyter",
+  "Framework :: Jupyter :: JupyterLab",
+  "Framework :: Jupyter :: JupyterLab :: 4",
+  "Framework :: Jupyter :: JupyterLab :: Extensions",
+  "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Text Editors",
+]
+requires-python = ">=3.10"
+dependencies = ["jupyterlab>=4.4,<5"]
+
+# Use broadly supported SPDX-capable metadata for PyPI/Twine tooling.
+[tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
+packages = ["flowtype_notebook"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"flowtype_notebook/labextension" = "share/jupyter/labextensions/flowtype-notebook"
+"install.json" = "share/jupyter/labextensions/flowtype-notebook/install.json"
+
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+artifacts = ["flowtype_notebook/labextension/**"]
+include = ["docs/images/notebook-review.png", "src", "style", "schema", "scripts", "tests", "flowtype_notebook", "package.json", "package-lock.json", "tsconfig.json", "webpack.config.cjs", "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.json", "RELEASING.md", "DEVELOPMENT.md", "AGENTS.md", "CHANGELOG.md"]
+exclude = ["/.mobile-server/**", "/node_modules/**", "/.venv/**", "/ui-artifacts/**", "/research/**", "**/__pycache__/**", "**/*.pyc", ".env", ".env.*"]
+
+# A clean source checkout builds the frontend. Published sdists already contain
+# these assets, so building a wheel from an sdist does not require Node.js.
+[tool.hatch.build.hooks.jupyter-builder]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = ["flowtype_notebook/labextension/package.json", "flowtype_notebook/labextension/static/style.js"]
+skip-if-exists = ["flowtype_notebook/labextension/package.json", "flowtype_notebook/labextension/static/style.js"]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+build_cmd = "build"
+npm = ["npm"]
