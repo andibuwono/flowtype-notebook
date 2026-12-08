@@ -40,7 +40,7 @@
     "@jupyterlab/ui-components": "^4.4.0",
     "@lezer/common": "^1.5.5",
     "@lezer/python": "^1.1.19",
-    "@lumino/widgets": "^2.5.0",
+    "@lumino/widgets": "^2.11.0",
     "re2js": "2.10.0"
   },
   "devDependencies": {
