@@ -3,7 +3,7 @@ import {fileAskLines} from './FileAskLines';
 import {FloatingAsk} from './FloatingAsk';
 import {EditorView} from '@codemirror/view';
 import {mountFileAsk} from './FileAskAnchor';
-import {closeIcon,settingsIcon} from '@jupyterlab/ui-components';
+import {closeIcon,ellipsesIcon,settingsIcon} from '@jupyterlab/ui-components';
 import {flowTypeGlyph} from './icons/FlowTypeIcon';
 import {AskComposer} from './AskComposer';
 import {askKeyAction} from './completion/AskKeys';
@@ -13,7 +13,8 @@ import type {CodeMirrorEditor} from '@jupyterlab/codemirror';
 import type {FileWidget} from './FileEditorCompanion';
 import type {CompletionProvider} from './providers/types';
 import type {Settings} from './config';
-import {guidedInstruction} from './Guidance';
+import {GuidanceMenu} from './GuidanceMenu';
+import {guidedInstruction,matchingSkill} from './Guidance';
 import {assertAskFits} from './ContextBudget';
 import {lineDiff} from './diff';
 import {AskDeadline} from './AskDeadline';
@@ -34,11 +35,20 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   body.setAttribute('role','region');body.setAttribute('aria-label','FlowType Notebook Ask');
   const composer=new AskComposer(),{prompt,generate}=composer;
   prompt.setAttribute('aria-label','Ask about this file');
-  generate.append('Generate',keycap(/Mac/i.test(navigator.platform)?'cmd-enter':'ctrl-enter','ft-managed-key'));
+  const guidance=new GuidanceMenu();
   const meta=element('div','ft-file-meta'),identity=element('span','ft-file-mark');
   identity.append(flowTypeGlyph());identity.title='FlowType Notebook';
   const {firstLine:line,lastLine:endLine}=range;
-  const scope=element('span','ft-file-scope',path+' · '+(selection.main.empty?'Whole file':line===endLine?'Line '+line:'Lines '+line+'–'+endLine));
+  const scope=element('span','ft-file-scope',(selection.main.empty?'Whole file':line===endLine?'Line '+line:'Lines '+line+'–'+endLine));
+  scope.title=path;
+  const options=element('button','ft-task-options');
+  options.type='button';options.append(ellipsesIcon.element({width:'16px',height:'16px'}),element('span','ft-options-label','Options'));
+  options.setAttribute('aria-label','Task options');
+  const desktopConnection=element('button','ft-file-desktop-connection');
+  desktopConnection.type='button';desktopConnection.onclick=()=>void openSettings();
+  const details=element('div','ft-file-details');
+  const setOptions=(open:boolean)=>{details.hidden=!open;options.setAttribute('aria-expanded',String(open));};
+  options.onclick=()=>setOptions(details.hidden);setOptions(false);
   const settingsButton=element('button','ft-managed-icon');
   settingsButton.append(settingsIcon.element({width:'16px',height:'16px'}));
   settingsButton.setAttribute('aria-label','FlowType settings');
@@ -46,7 +56,8 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   const connection=element('span','ft-file-connection');
   const dismiss=element('button','ft-managed-icon');dismiss.append(closeIcon.element({width:'16px',height:'16px'}));
   dismiss.setAttribute('aria-label','Close');dismiss.title='Close (Esc)';
-  meta.append(identity,scope,connection,settingsButton,dismiss);
+  details.append(element('span','ft-file-path',path),connection);
+  meta.append(identity,scope,desktopConnection,options,settingsButton,dismiss);
   const status=element('div','ft-managed-status');status.setAttribute('role','status');
   const review=element('section','ft-managed-result');
   const head=element('div','ft-managed-result-head'),heading=element('strong','','Proposed edit');
@@ -58,14 +69,14 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   const answer=element('div','ft-file-answer ft-managed-md');
   review.append(head,preview,answer);
   body.contentEditable='false';
-  body.append(review,composer.main,status,meta);
+  body.append(review,composer.main,status,meta,details);
   let finish!:(accepted:boolean)=>void;
   const outcome=new Promise<boolean>(resolve=>{finish=resolve;});
   let mode:'edit'|'explain'='edit';
   let controller:AbortController|undefined,replacement:string|undefined;
   const reset=()=>{
     controller?.abort();controller=undefined;replacement=undefined;apply.disabled=true;
-    review.hidden=true;actions.hidden=mode==='explain';apply.hidden=mode==='explain';generate.disabled=false;preview.replaceChildren();answer.textContent='';status.textContent='';
+    review.hidden=true;actions.hidden=mode==='explain';apply.hidden=mode==='explain';generate.disabled=mode==='edit'&&!prompt.value.trim();preview.replaceChildren();answer.textContent='';status.textContent='';
   };
   const stale=()=>{if(!valid()){reset();generate.disabled=true;status.textContent='File or selection changed. Reopen Ask to use the new text.';}};
   const close=()=>finish(false);
@@ -81,7 +92,20 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     requestAnimationFrame(()=>floating?.open());
   };
   const back=element('button','ft-managed-small ft-file-return','Return to lines');
-  back.onclick=returnToLines;meta.insertBefore(back,settingsButton);
+  back.onclick=returnToLines;
+  const desktop=matchMedia('(min-width:701px)');
+  const layout=()=>{
+    setOptions(false);
+    if(desktop.matches){
+      meta.replaceChildren(desktopConnection,guidance.node,back,generate);
+      composer.desktop(meta,identity,scope,[settingsButton,dismiss]);
+    }else{
+      composer.compact(meta);
+      meta.replaceChildren(identity,scope,options,back,settingsButton,dismiss);
+      details.append(guidance.node);
+    }
+  };
+  layout();desktop.addEventListener('change',layout);
   const submit=async()=>{
     if(controller)return;
     reset();if(!valid()){stale();return;}
@@ -92,7 +116,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     generate.disabled=true;status.textContent='Generating…';
     try{
       const settings=getSettings();
-      const payload={purpose:mode,instruction:guidedInstruction(instruction||'Explain this passage.',settings),language:editor.model.mimeType,selectedText:original};
+      const payload={purpose:mode,instruction:guidedInstruction(instruction||'Explain this passage.',settings,guidance.selected??matchingSkill(instruction,settings.skills)?.name),language:editor.model.mimeType,selectedText:original};
       assertAskFits(payload,settings);
       let raw='';
       for await(const chunk of provider().complete({prefix:'',prompt:JSON.stringify(payload),systemPrompt:explain?
@@ -119,6 +143,10 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   const select=(next:typeof mode)=>{
     if(mode!==next){drafts[mode]=prompt.value;mode=next;prompt.value=drafts[next];}
     composer.select(next);reset();stale();
+    const label=next==='edit'?'Generate':'Explain';
+    generate.replaceChildren(label,keycap(/Mac/i.test(navigator.platform)?'cmd-enter':'ctrl-enter','ft-managed-key'));
+    generate.setAttribute('aria-label',label);
+    generate.title=(next==='edit'?'Preview edits':'Explain')+' ('+(/Mac/i.test(navigator.platform)?'⌘':'Ctrl')+'+Enter)';
     prompt.placeholder=next==='edit'?'Describe the change…':'What would you like explained?';
   };
   composer.ask.onclick=()=>select('edit');composer.explain.onclick=()=>select('explain');
@@ -126,6 +154,9 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     const settings=getSettings(),profiles=availableConnections(settings);
     const profile=profiles.find(item=>item.id===(settings.activeConnectionId||'legacy'));
     connection.textContent=profile?[profile.name,settings.model].filter(Boolean).join(' · '):'Set up connection';
+    desktopConnection.textContent=connection.textContent;
+    desktopConnection.title=connection.textContent;
+    guidance.update(settings);
     settingsButton.title='FlowType settings and usage · '+connection.textContent;reset();stale();
   };
   discard.onclick=()=>{reset();prompt.focus();};
@@ -134,7 +165,8 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   body.onkeydown=event=>{
     const action=askKeyAction(event);if(!action)return;
     event.preventDefault();event.stopPropagation();
-    if(action==='close')close();else if(action==='generate')void submit();
+    if(action==='close'&&!details.hidden){setOptions(false);options.focus();}
+    else if(action==='close')close();else if(action==='generate')void submit();
     else if(!apply.disabled&&!apply.hidden)finish(true);
   };
   select('edit');refresh();signal.addEventListener('abort',close,{once:true});
@@ -157,6 +189,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     controller?.abort();controller=undefined;
     floating?.dispose();floating=undefined;unmount?.(widget.isDisposed);
     if(active()&&!widget.isDisposed)editor.focus();
+    desktop.removeEventListener('change',layout);guidance.dispose();
     changes.removeEventListener('change',refresh);
     signal.removeEventListener('abort',close);widget.disposed.disconnect(close);editor.model.sharedModel.changed.disconnect(stale);editor.model.selections.changed.disconnect(stale);
   }

@@ -20,7 +20,7 @@ export function activityLabel(event:AskActivity):string {
 export interface AskTaskContext { clarificationRounds:number; maxRequests:number; maxTools:number }
 /** Minimal request state used by both the full Ask widget and the managed-cell bar. */
 export interface AskSurface {
-  selectedSkill?:HTMLSelectElement;
+  readonly selectedSkills?:string[];
   prompt:HTMLTextAreaElement;
   purpose:HTMLSelectElement;
   contextScope:HTMLSelectElement;

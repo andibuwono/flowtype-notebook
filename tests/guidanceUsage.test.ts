@@ -9,6 +9,16 @@ it('only includes bounded preferences and the selected skill',()=>{
   expect(prompt).toContain('axis units');expect(prompt).not.toContain('partitions');
   expect(guidedInstruction('describe',{preferences:'',skills:values.skills})).toBe('describe');
 });
+it('includes each checked skill and omits unchecked skills',()=>{
+  const guidance=normalizeGuidance({preferences:'Use clear names',skills:[
+    {name:'Plots',instructions:'Label axes'},{name:'Tables',instructions:'Align columns'},
+    {name:'SQL',instructions:'Inspect partitions'}
+  ]});
+  const manual=guidedInstruction('Review this cell',guidance,['Tables','Plots']);
+  expect(manual).toContain('Align columns');expect(manual).toContain('Label axes');
+  expect(manual).not.toContain('Inspect partitions');
+  expect(guidedInstruction('Review this cell',guidance,[])).not.toContain('Label axes');
+});
 it('merges independent clients, retries snapshots, and keeps unattributed token counts unknown',async()=>{
   const saved:Record<string,unknown>={};let fail=true;
   const exchange=async(patch?:Record<string,unknown>)=>{

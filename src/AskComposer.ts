@@ -10,6 +10,28 @@ export class AskComposer {
   readonly controls=document.createElement('div');
   readonly generate=document.createElement('button');
 
+  readonly header=document.createElement('div');
+  readonly frame=document.createElement('div');
+  private input=document.createElement('div');
+  private footerHome=document.createComment('Task footer');
+
+  /** Move the existing controls, preserving their state when the viewport changes. */
+  desktop(footer:HTMLElement,mark:HTMLElement,scope:HTMLElement,tools:HTMLElement[]):void{
+    this.header.className='ft-composer-header';
+    this.header.replaceChildren(mark,this.tabs,scope,...tools);
+    this.frame.className='ft-composer-frame';
+    footer.before(this.footerHome);
+    this.frame.append(this.input,footer);this.main.replaceChildren(this.header,this.frame);
+    this.main.classList.add('ft-composer-desktop');
+  }
+
+  compact(footer:HTMLElement):void{
+    this.footerHome.replaceWith(footer);
+    this.controls.append(this.generate);
+    this.main.replaceChildren(this.tabs,this.input,this.controls);
+    this.main.classList.remove('ft-composer-desktop');
+  }
+
   constructor(){
     this.main.className='ft-managed-main';
     this.tabs.className='ft-managed-tabs';
@@ -31,7 +53,7 @@ export class AskComposer {
       const next=event.key==='Home'?this.ask:event.key==='End'?this.explain:document.activeElement===this.ask?this.explain:this.ask;
       event.preventDefault();next.click();next.focus();
     });
-    const input=document.createElement('div');input.className='ft-managed-input';
+    const input=this.input;input.className='ft-managed-input';
     this.prompt.className='ft-managed-prompt';this.prompt.rows=3;
     input.append(this.prompt);
     this.controls.className='ft-managed-composer-controls';

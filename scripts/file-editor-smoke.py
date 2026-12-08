@@ -85,7 +85,7 @@ with sync_playwright() as pw:
             settings_dialog=page.get_by_role('dialog').filter(has=page.get_by_text('FlowType Notebook settings',exact=True))
             settings_dialog.get_by_role('button',name='Cancel',exact=True).click()
             expect(dialog.get_by_role('textbox')).to_have_value('Calculate the total for all units.')
-        dialog.get_by_role('button',name='Generate').click()
+        dialog.get_by_role('button',name='Generate' if mode=='Edit' else 'Explain',exact=True).click()
         if mode=='Edit':
             expect(dialog.locator('.ft-managed-remove .ft-managed-code')).to_have_text('total = price')
             expect(dialog.locator('.ft-managed-add .ft-managed-code')).to_have_text('total = price * count')
@@ -103,7 +103,7 @@ with sync_playwright() as pw:
     expect(whole.locator('.ft-file-scope')).to_contain_text('Whole file')
     whole.get_by_role('tab',name='Explain').click()
     whole.get_by_role('textbox').fill('Explain the whole file.')
-    whole.get_by_role('button',name='Generate').click()
+    whole.get_by_role('button',name='Explain',exact=True).click()
     expect(whole.locator('.ft-file-answer')).to_have_text('The line assigns the unit price to total.')
     whole.get_by_role('button',name='Close',exact=True).click()
     assert 'edit' in calls and 'explain' in calls

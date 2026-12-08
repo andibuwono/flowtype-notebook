@@ -49,7 +49,7 @@ html.ft-native-skin {
 
   html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
     .jp-Dialog-content:has(.ft-settings,.ft-history))
-    button:is(.ft-managed-generate,.ft-managed-accept,.jp-mod-accept):not(:disabled) {
+    button:is(.ft-managed-generate,.ft-managed-accept,.ft-managed-small-accept,.jp-mod-accept):not(:disabled) {
     background:var(--jp-brand-color1) !important;
     border-color:var(--jp-brand-color1) !important;
     color:var(--jp-ui-inverse-font-color1) !important;
@@ -312,3 +312,140 @@ html.ft-native-skin .ft-file-window .ft-file-ask .ft-managed-main > .ft-managed-
 .ft-settings .ft-guidance-actions {display:flex;gap:8px;flex-wrap:wrap;}
 .ft-settings .ft-guidance-preview {white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-inline-start:2px solid var(--jp-brand-color1);}
 .ft-settings .ft-guidance-assistant [hidden],.ft-settings .ft-guidance-assistant [role=status]:empty {display:none !important;}
+
+.ft-managed-extra-panel > :is(.ft-managed-scope,.ft-guidance) {grid-column:1/-1;}
+
+/* Desktop task footers wrap at control boundaries. Align the actions to the
+   last row of controls so they never sit halfway between two rows. */
+@media (min-width:701px) {
+  html.ft-native-skin .ft-ask-window .ft-managed-meta > .ft-managed-tools {
+    width:auto !important; flex:0 1 auto; min-width:0; align-self:flex-end;
+  }
+  html.ft-native-skin .ft-ask-window .ft-managed-meta > .ft-managed-chips {
+    flex:1 1 340px !important; width:auto !important; height:auto;
+    min-width:0; align-items:center; gap:2px 4px !important;
+  }
+  html.ft-native-skin .ft-managed-chips > .ft-managed-scope {
+    margin:0; color:var(--jp-ui-font-color2); font-weight:400;
+  }
+  .ft-managed-chips > .ft-guidance[open] {flex-basis:100%;}
+  .ft-managed-chips > .ft-guidance > summary {padding-inline:6px;}
+  .ft-managed-chips .ft-managed-connection-label {max-width:clamp(8ch,13vw,22ch) !important;}
+  .ft-file-meta {border-top:1px solid var(--jp-border-color3); padding-top:8px;}
+  .ft-file-meta .ft-file-desktop-connection {
+    display:block; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .ft-file-details .ft-file-connection {display:none;}
+  @layer flowtype-controls {
+    html.ft-native-skin :is(.ft-managed-meta,.ft-file-meta) :is(button,.ft-managed-chip,summary) {
+      box-sizing:border-box; height:var(--ft-button-height) !important;
+      min-height:var(--ft-button-height) !important; padding-block:0 !important;
+    }
+  }
+}
+@media (max-width:700px) {
+  .ft-file-meta .ft-file-desktop-connection {display:none;}
+}
+html.ft-native-skin .ft-glyph-icon {color:var(--jp-brand-color1) !important;}
+.ft-file-meta .ft-file-scope {flex:0 1 auto;font-weight:400;color:var(--jp-ui-font-color2);}
+.ft-ask-window .ft-task-options {display:inline-flex;align-items:center;gap:4px;padding-inline:8px;}
+.ft-file-meta .ft-task-options {margin-inline-end:auto;}
+.ft-file-ask .ft-file-details {display:grid;gap:4px;padding:6px 0;border-top:1px solid var(--ft-border);overflow-wrap:anywhere;}
+.ft-file-ask .ft-file-details .ft-file-connection {max-width:none;white-space:normal;}
+.ft-file-details .ft-caption {margin:0;}
+@container ft-composer (max-width:420px) {
+  .ft-file-meta {gap:4px;}
+  .ft-file-meta .ft-task-options {min-width:var(--ft-button-height);padding-inline:4px;}
+  .ft-task-options .ft-options-label {display:none;}
+}
+@media(max-width:700px) {
+  .ft-file-ask .ft-file-details .ft-file-connection {display:block;}
+}
+
+@layer flowtype-controls {
+  html.ft-native-skin .ft-ask-window {
+    border:1px solid var(--jp-border-color2) !important;
+    border-radius:var(--ft-button-radius) !important;
+    box-shadow:none !important;
+  }
+  html.ft-native-skin .ft-ask-window[data-placement=floating] {
+    box-shadow:var(--jp-elevation-z4) !important;
+  }
+  html.ft-native-skin .ft-ask-window .ft-managed-bar button {box-shadow:none !important;}
+  html.ft-native-skin .ft-ask-window :is(.ft-managed-generate,.ft-managed-small-accept):disabled {
+    background:var(--jp-layout-color2) !important;
+    color:var(--jp-ui-font-color2) !important;
+    opacity:.7;
+  }
+  html.ft-native-skin .ft-ask-window .ft-task-options[aria-expanded=true] {
+    background:var(--jp-layout-color2) !important;
+  }
+}
+
+/* Shared notebook and file composer. The card owns the outside border and
+   the prompt and action strip share a single inner frame. */
+html.ft-native-skin .ft-ask-window .ft-managed-main.ft-composer-desktop {
+  display:flex !important; flex-direction:column !important; align-items:stretch !important; gap:6px !important;
+}
+.ft-composer-header {display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;}
+.ft-composer-header .ft-managed-tabs {align-self:center;}
+.ft-composer-header :is(.ft-managed-scope,.ft-file-scope) {
+  border-inline-start:1px solid var(--ft-border);padding-inline-start:10px;
+  color:var(--jp-ui-font-color2);font-weight:400;margin-inline-end:auto;
+}
+.ft-composer-frame {border:1px solid var(--jp-border-color2);border-radius:var(--ft-button-radius);min-width:0;}
+html.ft-native-skin .ft-ask-window .ft-composer-frame > .ft-managed-input {
+  min-height:0 !important;padding:8px 10px !important;border:0 !important;background:transparent !important;box-shadow:none !important;
+}
+html.ft-native-skin .ft-ask-window .ft-composer-frame textarea.ft-managed-prompt {
+  min-height:3em !important;height:3em;line-height:1.5;resize:vertical;
+}
+html.ft-native-skin .ft-composer-frame > :is(.ft-file-meta,.ft-managed-meta) {
+  display:flex;align-items:center;gap:4px !important;margin:0 8px 4px !important;
+  padding:4px 0 0 !important;border-top:1px solid var(--jp-border-color2) !important;
+}
+.ft-composer-frame > .ft-file-meta > .ft-managed-generate {margin-inline-start:auto;}
+.ft-composer-header .ft-managed-tab-icon {display:none;}
+.ft-cell-scopes {
+  display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:2px 8px;margin-inline-end:auto;
+}
+html.ft-native-skin .ft-cell-scopes .ft-managed-scope,
+html.ft-native-skin .ft-composer-header .ft-file-scope {
+  display:inline-flex;align-items:center;min-height:var(--ft-button-height);margin-block:0;
+  font:400 var(--ft-button-text)/1.25 var(--jp-ui-font-family);color:var(--jp-ui-font-color1);
+}
+html.ft-native-skin .ft-cell-scopes > .ft-notebook-navigation-inline {
+  border:0;border-inline-start:1px solid var(--ft-border);padding:0 0 0 8px;
+  justify-content:flex-start;font-size:var(--ft-button-text);color:var(--jp-ui-font-color1);
+}
+.ft-composer-frame .ft-managed-tools {flex-wrap:wrap;justify-content:flex-end;max-width:100%;}
+@media(max-width:700px) {
+  .ft-phone-header > .ft-cell-scopes {grid-column:1/-1;}
+  .ft-managed-bar[data-options-open=true] .ft-phone-header > .ft-cell-scopes {display:none;}
+}
+.ft-skill-menu > button {display:inline-flex;align-items:center;gap:4px;white-space:nowrap;}
+.ft-skill-popup {
+  position:fixed;inset:auto;box-sizing:border-box;margin:0;width:min(240px,calc(100vw - 12px));
+  max-height:min(320px,65dvh);overflow:auto;padding:4px;border:1px solid var(--jp-border-color1);
+  border-radius:var(--ft-button-radius);box-shadow:var(--jp-elevation-z4);background:var(--jp-layout-color1);
+  color:var(--jp-ui-font-color1);font:var(--jp-ui-font-size1)/1.4 var(--jp-ui-font-family);
+}
+.ft-skill-popup label {display:flex;align-items:center;gap:8px;min-height:var(--ft-button-height);padding-inline:8px;overflow-wrap:anywhere;cursor:pointer;}
+.ft-skill-popup label:has(input:disabled) {color:var(--jp-ui-font-color3);cursor:default;}
+.ft-skill-popup label:hover:not(:has(input:disabled)),.ft-skill-popup label:focus-within {background:var(--jp-layout-color2);}
+.ft-skill-choices:not(:empty) {
+  border-block-start:1px solid var(--jp-border-color2);margin-block-start:4px;padding-block-start:4px;
+}
+.ft-skill-popup input {margin:0;accent-color:var(--jp-brand-color1);}
+.ft-skill-popup p {margin:4px 8px;color:var(--jp-ui-font-color2);overflow-wrap:anywhere;}
+
+@media(max-width:700px) {
+  .ft-managed-extra-panel > .ft-skill-menu,.ft-file-details > .ft-skill-menu {
+    display:block;grid-column:1/-1;min-width:0;
+  }
+  html.ft-native-skin .ft-skill-menu > button {
+    width:100%;min-height:44px;justify-content:space-between;padding-inline:8px;text-align:start;
+  }
+  .ft-skill-popup label {min-height:44px;gap:10px;}
+  .ft-skill-popup input {width:16px;height:16px;flex:none;}
+}

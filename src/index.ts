@@ -288,9 +288,9 @@ const plugin:JupyterFrontEndPlugin<void>={
         previousContext?.dispose();for(const dispose of piCleanup)dispose();piCleanup=[];previousContext=undefined;libraryContext=undefined;codeReferences=[];structuralBaseline=undefined;piReferences=[];piLibraryReferences=[];check();
         surface.setProgress?.('Checking selection size…');
         if(targets.reduce((sum,target)=>sum+target.selected.length,0)>MAX_SELECTED_CHARACTERS)throw new Error('Selection exceeds the frontend limit of 1,000,000 characters. Select fewer cells.');
-        const auto=surface.selectedSkill?.selectedIndex===0;
+        const auto=surface.selectedSkills===undefined;
         const discover=auto&&requestSettings.askEngine==='pi'&&surface.purpose.value==='edit'&&requestSettings.skills.length>0;
-        const selectedSkill=auto&&!discover?matchingSkill(surface.prompt.value,requestSettings.skills)?.name:surface.selectedSkill?.value;
+        const selectedSkill=auto&&!discover?matchingSkill(surface.prompt.value,requestSettings.skills)?.name:surface.selectedSkills;
         const guided=guidedInstruction(instruction,requestSettings,selectedSkill);
         const userInstruction=discover?guided+'\nAvailable saved skills (IDs and names): '+JSON.stringify(requestSettings.skills.map((skill,i)=>({id:i+1,name:skill.name}))):guided;
         if(auto&&selectedSkill)surface.setProgress?.('Using skill · '+selectedSkill);

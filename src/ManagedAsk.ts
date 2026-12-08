@@ -1,3 +1,4 @@
+import {GuidanceMenu} from './GuidanceMenu';
 import {renderLineReview} from './LineReview';
 import {AskComposer} from './AskComposer';
 import type {Guidance} from './Guidance';
@@ -69,11 +70,10 @@ const phoneActionLabels:Readonly<Record<string,string>>={
 
 /** Compact Ask/Explain surface attached to the FlowType Notebook-managed cell or selection. */
 export class ManagedAsk implements AskSurface {
-  readonly selectedSkill=el('select');
-  private guidanceRow=el('details','','ft-guidance');
-  private guidanceTitle=el('summary');
-  private preferenceText=el('p','','ft-caption');
-  private skillPicker?:SelectMenu;
+  private guidanceMenu=new GuidanceMenu();
+  get selectedSkills(){return this.guidanceMenu.selected;}
+  private identity=el('span','','ft-file-mark');
+  private meta=el('div','','ft-managed-meta');
   private composer=new AskComposer();
   readonly prompt=this.composer.prompt;
   readonly purpose=el('select','','ft-managed-purpose');
@@ -81,7 +81,6 @@ export class ManagedAsk implements AskSurface {
   readonly includeOutputs=el('input');
   readonly status=el('span','','ft-managed-status');
   readonly node=el('section','','ft-managed-bar');
-  private tabs=this.composer.tabs;
   private askTab=this.composer.ask;
   private explainTab=this.composer.explain;
   private generateButton=this.composer.generate;
@@ -142,12 +141,12 @@ export class ManagedAsk implements AskSurface {
   private phoneHeader=el('div','','ft-phone-header');
   private phoneMode=el('select');
   private phoneModeMenu!:SelectMenu;
-  private phoneScope=el('span','','ft-phone-scope');
+  private cellScopes=el('div','','ft-cell-scopes');
+  private targetScope=el('span','','ft-managed-scope');
   private phoneOptionsTitle=el('strong','Options','ft-phone-options-title');
   private editingResult=false;
   private phoneActions=el('div','','ft-phone-actions');
   private toolsRow=el('div','','ft-managed-tools');
-  private composerControls=this.composer.controls;
   private phoneLayout?:boolean;
   private more=el('button','','ft-managed-icon ft-managed-more');
   private morePanel=el('div','','ft-managed-extra-panel');
@@ -226,17 +225,13 @@ export class ManagedAsk implements AskSurface {
     this.askTab.addEventListener('click',()=>this.setIntent('edit'));this.explainTab.addEventListener('click',()=>this.setIntent('explain'));
     this.phoneMode.setAttribute('aria-label','Task mode');
     this.phoneMode.add(new Option('Ask','edit'));this.phoneMode.add(new Option('Explain','explain'));
-    this.phoneScope.textContent=cellSetLabel(this.options.targets.map(t=>t.index));
-    this.phoneHeader.append(this.phoneMode,this.phoneScope,this.phoneOptionsTitle);
+    this.targetScope.textContent=cellSetLabel(this.options.targets.map(t=>t.index));
+    this.phoneHeader.append(this.phoneMode,this.phoneOptionsTitle);
     this.phoneModeMenu=new SelectMenu(this.phoneMode);
     this.phoneMode.addEventListener('change',()=>this.setIntent(this.phoneMode.value==='explain'?'explain':'edit'));
     this.askTab.title='Ask: propose edits to the selected cells';this.explainTab.title='Explain: read-only answer about the selected cells';
     this.prompt.rows=3;this.prompt.setAttribute('aria-label','Ask FlowType Notebook');this.prompt.placeholder='Describe the change…';
-    const main=this.composer.main;main.append(this.guidanceRow);
-    this.selectedSkill.setAttribute('aria-label','Task skill');
-    this.guidanceRow.append(this.guidanceTitle,this.preferenceText,this.selectedSkill);
-    this.skillPicker=new SelectMenu(this.selectedSkill);
-    this.selectedSkill.onchange=()=>this.refreshGuidance();
+    const main=this.composer.main;
     this.refreshGuidance();
     this.generateButton.type='button';this.generateButton.addEventListener('click',()=>{if(this.busy){this.abort?.abort();return;}
       if(this.node.dataset.reading==='true'){
@@ -259,13 +254,14 @@ export class ManagedAsk implements AskSurface {
     this.cancelButton.type='button';this.acceptAllButton.type='button';this.cancelButton.setAttribute('aria-keyshortcuts','Escape');this.cancelButton.title='Discard / close (Esc)';this.acceptAllButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
     this.cancelButton.addEventListener('click',()=>this.close());this.acceptAllButton.addEventListener('click',()=>{if(this.answer)this.close();else this.acceptAll();});
     const chips=this.chips;
+    this.cellScopes.append(this.targetScope);
     chips.append(this.connectionChip,contextLabel,this.piiChip,this.outputToggle,this.tokens);
-    const identity=el('div','','ft-managed-identity'),identityMark=el('span','','ft-managed-identity-mark');identityMark.append(flowTypeGlyph());identity.append(identityMark);identity.title='FlowType Notebook';identity.setAttribute('role','img');identity.setAttribute('aria-label','FlowType Notebook');
+    this.identity.append(flowTypeGlyph());this.identity.title='FlowType Notebook';
     const tools=this.toolsRow;
     tools.append(this.historyButton,this.settingsButton,this.cancelButton,this.acceptAllButton);
     this.more.type='button';this.more.setAttribute('aria-label','More context options');this.more.setAttribute('aria-expanded','false');this.more.append(ellipsesIcon.element({height:'16px',width:'16px'}));this.more.addEventListener('click',()=>{this.setMore(this.morePanel.hidden);});
     this.morePanel.hidden=true;this.morePanel.setAttribute('role','group');this.morePanel.setAttribute('aria-label','More context options');chips.append(this.more);
-    chips.prepend(identity);const meta=el('div','','ft-managed-meta');meta.append(chips,tools);
+    const meta=this.meta;meta.append(chips,tools);
     this.connectionBanner.hidden=true;this.connectionBanner.setAttribute('role','status');
     const connect=el('button','Add connection','ft-managed-banner-action'),retry=el('button','Retry once','ft-managed-banner-action');
     connect.type=retry.type='button';connect.addEventListener('click',()=>void this.openSettings());retry.addEventListener('click',()=>{this.options.retry();this.refreshMeta();});
@@ -274,14 +270,13 @@ export class ManagedAsk implements AskSurface {
     this.warnings.hidden=true;this.warningAckLabel.append(this.warningAck,document.createTextNode('Apply despite code warnings'));this.warningAck.addEventListener('change',()=>{this.acknowledgeWarnings=this.warningAck.checked;this.updateActions();});
     this.warnings.append(this.warningList,this.warningAckLabel);
     this.contextHint.hidden=true;
-    const scope=el('div',`${cellSetLabel(this.options.targets.map(t=>t.index))} · proposed edits only`,'ft-managed-scope');scope.dataset.scope='targets';
     this.elapsed.hidden=true;this.activity.hidden=true;const disclosure=el('summary');disclosure.title='Task activity';disclosure.append(this.taskTitle,this.elapsed);this.activity.append(disclosure,this.activityList);
     const progress=el('div','','ft-managed-progress');progress.append(this.status);
     this.taskTitle.setAttribute('role','status');this.taskTitle.setAttribute('aria-live','polite');
     this.taskCard.append(this.activity,progress,this.recovery);
     this.planNode.hidden=true;this.planNode.append(this.planHeading,this.planList,this.planHint,this.planActions);
     this.clarificationNode.hidden=true;this.clarificationInput.rows=2;this.clarificationInput.setAttribute('aria-label','Clarification answer');this.clarificationNode.append(this.clarificationQuestion,this.clarificationOptions,this.clarificationInput,this.clarificationError,this.clarificationActions);
-    this.node.append(this.phoneHeader,this.backToExplanation,this.connectionBanner,scope,this.taskCard,this.planNode,main,this.clarificationNode,meta,this.morePanel,this.contextHint,this.warnings,this.purpose,this.includeOutputs,this.phoneActions);
+    this.node.append(this.phoneHeader,this.backToExplanation,this.connectionBanner,this.taskCard,this.planNode,main,this.clarificationNode,meta,this.morePanel,this.contextHint,this.warnings,this.purpose,this.includeOutputs,this.phoneActions);
     this.arrangeExtras();window.addEventListener('resize',this.arrangeExtras);document.addEventListener('pointerdown',this.outsideMore,true);
     this.status.setAttribute('role','status');this.status.setAttribute('aria-live','polite');
   }
@@ -290,8 +285,9 @@ export class ManagedAsk implements AskSurface {
   private setMore(open:boolean):void{
     this.morePanel.hidden=!open;this.node.dataset.optionsOpen=String(open&&this.phoneLayout);
     this.more.setAttribute('aria-expanded',String(open));
-    this.more.setAttribute('aria-label',this.phoneLayout?(open?'Back to task':'Notebook task options'):'More context options');
+    this.more.setAttribute('aria-label',this.phoneLayout?(open?'Back to task':'Notebook task options'):'Task options');
     this.more.replaceChildren((open&&this.phoneLayout?caretLeftIcon:ellipsesIcon).element({width:'16px',height:'16px'}));
+
   }
   private arrangeExtras=():void=>{
     const phone=matchMedia('(max-width:700px)').matches;
@@ -299,19 +295,20 @@ export class ManagedAsk implements AskSurface {
     if(this.phoneLayout!==phone){
       this.phoneLayout=phone;
       if(phone){
-        this.phoneHeader.append(this.more,this.closeButton);
+        this.composer.compact(this.meta);
+        this.phoneHeader.append(this.more,this.closeButton,this.cellScopes);
         this.phoneHeader.after(this.morePanel);
-        this.morePanel.prepend(this.connectionChip,this.contextScope.closest('label')!);
+        this.morePanel.prepend(this.guidanceMenu.node,this.connectionChip,this.contextScope.closest('label')!);
         this.more.setAttribute('aria-label','Notebook task options');
         this.morePanel.append(this.piiChip,this.outputToggle,this.tokens,this.historyButton,this.settingsButton,this.cancelButton);
         this.phoneActions.append(this.backToExplanation,this.generateButton,this.acceptAllButton);
       }else{
-        this.phoneHeader.after(this.backToExplanation);this.composerControls.parentElement!.prepend(this.tabs);
-        this.chips.append(this.connectionChip,this.contextScope.closest('label')!,this.piiChip,this.outputToggle,this.tokens,this.more);
+        this.phoneHeader.after(this.backToExplanation);
+        this.chips.append(this.connectionChip,this.contextScope.closest('label')!,this.outputToggle,this.piiChip,this.guidanceMenu.node,this.tokens);
         this.chips.parentElement!.after(this.morePanel);
         this.more.setAttribute('aria-label','More context options');
-        this.toolsRow.append(this.historyButton,this.settingsButton,this.cancelButton,this.acceptAllButton,this.closeButton);
-        this.composerControls.append(this.generateButton);
+        this.toolsRow.append(this.generateButton,this.cancelButton,this.acceptAllButton);
+        this.composer.desktop(this.meta,this.identity,this.cellScopes,[this.historyButton,this.settingsButton,this.closeButton]);
       }
       this.closeMore();this.setGenerate(this.busy);
     }
@@ -325,9 +322,10 @@ export class ManagedAsk implements AskSurface {
     this.editingResult=false;this.stashView();this.taskProgress.clear();this.intent=value;this.purpose.value=value;this.phoneMode.value=value;this.phoneModeMenu.sync();
     this.recovery.replaceChildren();this.requestFailed=false;this.requestStopped=false;this.lastPhase='';
     this.prompt.value=this.drafts[value];
-    const scope=this.node.querySelector('[data-scope=targets]');if(scope)scope.textContent=`${value==='explain'?'Explain':'Edit'} ${cellSetLabel(this.options.targets.map(t=>t.index)).toLowerCase()}`;
+    this.targetScope.textContent=cellSetLabel(this.options.targets.map(t=>t.index));
     this.prompt.placeholder=value==='explain'?'Ask a question or refine the explanation…':'Describe the change…';
     this.composer.select(value);
+    this.placeCellNavigation();
     this.syncTaskVisibility();
     this.backToExplanation.hidden=value!=='explain'||!this.explanationReturn;
     this.status.textContent='';const view=this.views.get(value);this.views.delete(value);if(view)this.restoreView(view);
@@ -409,15 +407,7 @@ export class ManagedAsk implements AskSurface {
   setConnectionChanging(value:boolean):void{this.connectionChanging=value;this.setGenerate(this.busy);}
   setContextHint(hint:string):void{this.contextHint.hidden=true;this.contextHint.textContent=hint;this.contextPicker.button.title=hint||'Additional notebook context is read-only';}
   private refreshGuidance():void{
-    const {preferences,skills}=this.options.guidance();
-    const selected=this.selectedSkill.value,disabled=this.selectedSkill.selectedIndex===1;
-    this.selectedSkill.replaceChildren(new Option('Auto · match task',''),new Option('No skill',''),...skills.map(s=>new Option(s.name,s.name)));
-    const skill=skills.find(s=>s.name===selected);
-    this.selectedSkill.selectedIndex=skill?skills.indexOf(skill)+2:disabled?1:0;
-    this.guidanceTitle.textContent=[preferences?'Using saved preferences':'Guidance',skill?.name].filter(Boolean).join(' · ');
-    this.preferenceText.textContent=[preferences,skill?.instructions].filter(Boolean).join(' · ');
-    this.guidanceRow.hidden=!preferences&&!skills.length;
-    this.skillPicker?.sync();
+    this.guidanceMenu.update(this.options.guidance());
   }
   refreshMeta():void{
     this.refreshGuidance();
@@ -441,11 +431,13 @@ export class ManagedAsk implements AskSurface {
     else if(!reading&&this.activity.parentElement!==this.taskCard)this.taskCard.prepend(this.activity);
     const label=busy?'Stop':reading?(this.intent==='explain'?'Follow up':'Refine edit'):this.intent==='edit'&&this.task?.checkpoint?'Waiting':staged?(this.pending.size||this.answer?'Regenerate stage':'Generate stage'):this.intent==='explain'&&this.answer&&this.prompt.value.trim()?'Refine':this.pending.size||this.answer?'Regenerate':this.intent==='explain'?'Explain selection':'Propose changes';
     this.generateButton.replaceChildren(document.createTextNode(this.phoneLayout?(phoneActionLabels[label]??label):label));
+    this.generateButton.setAttribute('aria-label',this.generateButton.textContent??label);
     this.generateButton.classList.toggle('ft-stopping',busy);
     const stagedLock=!!this.task?.checkpoint||(!!this.task?.stages.length&&this.task.activeStage<0)||(this.task?.phase==='applied'&&this.task.activeStage>=0);
     this.generateButton.disabled=this.connectionChanging||this.intent==='edit'&&stagedLock||(!busy&&this.intent!=='explain'&&!this.prompt.value.trim());
     if(reading){this.generateButton.title='Open prompt';this.generateButton.removeAttribute('aria-keyshortcuts');}
-    else if(!busy){this.generateButton.append(this.shortcutHint(false));this.generateButton.title=`${label} (${this.mac?'Command':'Ctrl'}+Enter)`;this.generateButton.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');}
+    else if(busy){this.generateButton.title='Stop';this.generateButton.removeAttribute('aria-keyshortcuts');}
+    else {this.generateButton.append(this.shortcutHint(false));this.generateButton.title=`${label} (${this.mac?'Command':'Ctrl'}+Enter)`;this.generateButton.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');}
   }
   private get mac():boolean{return /Mac|iPhone|iPad/.test(navigator.platform);}
   private shortcutHint(shift:boolean,escape=false):HTMLElement{
@@ -960,13 +952,14 @@ Generate only the current stage and propose edits for the editable selected cell
     this.cellPulseTimers.set(node,timer);
   }
   private async showExplanationInNotebook(source:ExplanationSource):Promise<void>{
-    if(this.disposed||this.returning||!this.explanationLayout)return;
+    if(this.disposed||this.returning)return;
     const workspace=this.explanationLayout;
+    if(!workspace){await this.highlightCell(source.id,false);return;}
     const notebook=this.options.panel.content;
     if(!notebook.widgets.some(cell=>cell.model.id===source.id)){this.status.textContent='Referenced cell is no longer available.';return;}
     const viewport=notebook.outerNode.getBoundingClientRect();
     const anchor=notebook.widgets.find(cell=>{const rect=cell.node.getBoundingClientRect();return cell.node.isConnected&&rect.bottom>viewport.top&&rect.top<viewport.bottom;});
-    this.explanationReturn??={offset:notebook.outerNode.scrollTop,left:notebook.outerNode.scrollLeft,anchor:anchor?.model.id,delta:anchor?anchor.node.getBoundingClientRect().top-viewport.top:0,answerTop:this.explanationLayout.position(),cardTop:this.floating?.node.querySelector('.ft-ask-window-body')?.scrollTop??0,source};
+    this.explanationReturn??={offset:notebook.outerNode.scrollTop,left:notebook.outerNode.scrollLeft,anchor:anchor?.model.id,delta:anchor?anchor.node.getBoundingClientRect().top-viewport.top:0,answerTop:workspace.position(),cardTop:this.floating?.node.querySelector('.ft-ask-window-body')?.scrollTop??0,source};
     this.backToExplanation.hidden=false;
     await this.highlightCell(source.id,false);
     if(this.disposed||this.intent!=='explain'||this.explanationLayout!==workspace)return;
@@ -1092,7 +1085,7 @@ Generate only the current stage and propose edits for the editable selected cell
 
   private escape=(event:KeyboardEvent):void=>{
     const action=askKeyAction(event);if(!action||this.disposed)return;
-    if(document.querySelector('.ft-select-options:not([hidden]),.jp-Dialog'))return;
+    if(document.querySelector('.ft-select-options:not([hidden]),.ft-skill-popup:popover-open,.jp-Dialog'))return;
     if(action==='close'&&!this.morePanel.hidden){event.preventDefault();event.stopImmediatePropagation();this.closeMore();this.more.focus();return;}
     const active=document.activeElement;
     const inFlowType=this.phoneActions.contains(active)||this.node.contains(active)||!!this.floating?.node.contains(active)||!!this.navigation?.node.contains(active)||!!this.explanationPane?.contains(active)||[...this.resultNodes.values()].some(node=>node.contains(active));
@@ -1110,6 +1103,15 @@ Generate only the current stage and propose edits for the editable selected cell
     if(this.disposed)return;
     this.floating?.open();
     this.node.scrollIntoView({block:this.phoneLayout?'start':'nearest'});this.prompt.focus({preventScroll:true});this.navigation?.update();
+  }
+
+  private placeCellNavigation():void {
+    const explain=this.intent==='explain';
+    this.targetScope.hidden=explain;
+    if(!this.navigation)return;
+    if(explain)this.cellScopes.append(this.navigation.inlineNode);
+    else this.floating?.setNavigation(this.navigation.inlineNode);
+    this.navigation.update();
   }
 
   private navigationCells():NavigationCell[]{
@@ -1138,7 +1140,7 @@ Generate only the current stage and propose edits for the editable selected cell
     last?.append(this.node);
     this.floating=new FloatingAsk(this.options.panel.node,this.node,()=>void this.returnToAsk());
     this.navigation=new NotebookNavigation({panel:this.options.panel.node,composer:this.node,floatingComposer:true,state:()=>({mode:this.intent==='explain'?'Explain':'Ask',cells:this.navigationCells(),busy:this.busy,status:this.status.textContent||(this.task?.checkpoint?'Needs answer':this.pending.size?'Ready for review':this.answer?'Ready':this.task?.stages.length?stageLabel(this.task):''),active:!this.disposed}),jump:async cell=>{if(this.intent==='explain'){const source=[...this.explanationSources.values()].find(source=>source.id===cell.id);if(source)await this.showExplanationInNotebook(source);}else await this.highlightCell(cell.id,false);},stop:()=>this.abort?.abort(),open:()=>void this.returnToAsk()});
-    this.floating.setNavigation(this.navigation.inlineNode);
+    this.placeCellNavigation();
     this.floating.open();
     this.refreshTaskCard();
     this.prompt.focus({preventScroll:true});this.refreshMeta();
@@ -1146,7 +1148,7 @@ Generate only the current stage and propose edits for the editable selected cell
   }
 
   dispose():void{
-    if(this.disposed)return;this.disposed=true;this.statusObserver.disconnect();this.proposalLayout.disconnect();this.navigation?.dispose();this.floating?.dispose();this.taskProgress.clear();this.generation++;this.dropViews();this.skillPicker?.dispose();this.contextPicker.dispose();this.phoneModeMenu.dispose();window.removeEventListener('resize',this.arrangeExtras);document.removeEventListener('pointerdown',this.outsideMore,true);
+    if(this.disposed)return;this.disposed=true;this.statusObserver.disconnect();this.proposalLayout.disconnect();this.navigation?.dispose();this.floating?.dispose();this.taskProgress.clear();this.generation++;this.dropViews();this.guidanceMenu.dispose();this.contextPicker.dispose();this.phoneModeMenu.dispose();window.removeEventListener('resize',this.arrangeExtras);document.removeEventListener('pointerdown',this.outsideMore,true);
     this.abort?.abort();this.abort=undefined;
     for(const cleanup of this.sourceCleanups)cleanup();this.sourceCleanups=[];
     document.removeEventListener('keydown',this.escape,true);

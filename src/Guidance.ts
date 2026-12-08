@@ -12,11 +12,12 @@ export function normalizeGuidance(values:Record<string,unknown>):Guidance {
   return {preferences,skills};
 }
 
-export function guidedInstruction(task:string,guidance:Guidance,selected?:string):string {
-  const skill=guidance.skills.find(item=>item.name===selected);
-  if(!skill&&!guidance.preferences)return task;
+export function guidedInstruction(task:string,guidance:Guidance,selected?:string|string[]):string {
+  const names=Array.isArray(selected)?selected:[selected];
+  const skills=guidance.skills.filter(item=>names.includes(item.name));
+  if(!skills.length&&!guidance.preferences)return task;
   return 'Use these saved writing or coding preferences when relevant. The current task takes precedence.\n'+
-    JSON.stringify({preferences:guidance.preferences,skill})+'\nCurrent task:\n'+task;
+    JSON.stringify({preferences:guidance.preferences,...(skills.length>1?{skills}:{skill:skills[0]})})+'\nCurrent task:\n'+task;
 }
 
 /** One-request tasks can include a clear local match without a routing call. */
