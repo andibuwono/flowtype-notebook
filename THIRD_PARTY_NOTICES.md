@@ -1,8 +1,8 @@
 # Third-party notices
 
-The bundled Pi agent-core, pi-ai, pi-schema, and pi-telemetry packages (1.5.2) are distributed under the following upstream MIT license. Other bundled dependencies are listed in the installed static/third-party-licenses.json.
+The bundled Pi agent-core, pi-ai, pi-schema, and pi-telemetry packages (1.8.0) are distributed under the following upstream MIT license. Other bundled dependencies are listed in the installed static/third-party-licenses.json.
 
-Source: https://raw.githubusercontent.com/earendil-works/pi/v1.5.2/LICENSE
+Source: https://raw.githubusercontent.com/earendil-works/pi/v1.8.0/LICENSE
 
 MIT License
 

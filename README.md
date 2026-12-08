@@ -16,10 +16,10 @@ For the PyPI release:
 python -m pip install flowtype-notebook
 ```
 
-For a local build of 0.1.1 before publication:
+For a local build of 0.1.2 before publication:
 
 ```sh
-python -m pip install ./dist/flowtype_notebook-0.1.1-py3-none-any.whl
+python -m pip install ./dist/flowtype_notebook-0.1.2-py3-none-any.whl
 ```
 
 Restart JupyterLab and reload its browser tab. The wheel includes the built frontend. To confirm installation, run `jupyter labextension list` and look for `flowtype-notebook` marked **enabled** and **OK**.

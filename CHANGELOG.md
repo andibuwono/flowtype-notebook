@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+Update the editor and Pi dependencies and refresh the release tooling.
+
 ## 0.1.1
 
 Build the prebuilt JupyterLab extension with the supported Jupyter builder and locked core metadata.

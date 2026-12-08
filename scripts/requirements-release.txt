@@ -1,5 +1,5 @@
-build>=1.2,<2
-twine>=6,<7
+build>=1.6.1,<2
+twine>=7,<8
 hatchling>=1.27,<2
 hatch-jupyter-builder>=0.10,<1
 jupyterlab>=4.4,<5
