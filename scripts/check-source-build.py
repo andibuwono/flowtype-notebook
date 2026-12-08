@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='flowtype-release-check-') as temporary:
     project = next(extracted.iterdir())
     blockers = work / 'no-node'
     blockers.mkdir()
-    for name in ['node', 'npm', 'jlpm', 'jupyter']:
+    for name in ['node', 'npm', 'jlpm', 'jupyter', 'jupyter-builder']:
         shim = blockers / name
         shim.write_text('#!/bin/sh\necho "Unexpected frontend build during sdist rebuild" >&2\nexit 1\n')
         shim.chmod(0o755)

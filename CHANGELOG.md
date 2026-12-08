@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+Build the prebuilt JupyterLab extension with the supported Jupyter builder and locked core metadata.
+
 ## 0.1.0 · Initial release
 
 FlowType Notebook brings inline completion, reviewed edits, and explanations to JupyterLab 4.4–4.x.

@@ -19,6 +19,8 @@ python scripts/check-dist.py
 python -m twine check --strict dist/*
 ```
 
+The frontend build runs `jupyter-builder build` with the core metadata installed by `npm ci`. To use a builder outside the active environment, set `JUPYTER_BUILDER_EXECUTABLE` to its executable path.
+
 On Windows activate the virtual environment with its Scripts activation script. Install the wheel into the environment running JupyterLab and refresh the browser after restarting. Rebuild the frontend before rebuilding the wheel after a TypeScript change. The packaging hook reuses an existing frontend build.
 
 ## Where to make changes

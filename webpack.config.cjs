@@ -1,7 +1,7 @@
 const path = require('node:path');
-const webpack = require('webpack');
+const {NormalModuleReplacementPlugin} = require('@rspack/core');
 module.exports = {
-  plugins: [new webpack.NormalModuleReplacementPlugin(/(provider-env|context)\.js$/, resource => {
+  plugins: [new NormalModuleReplacementPlugin(/(provider-env|context)\.js$/, resource => {
     // Pi's Bun environment fallback references node:fs. The frontend accepts only
     // explicit scoped values; it must never inspect OS environment or files.
     if (resource.context.includes('@earendil-works/pi-ai') && (resource.request.endsWith('provider-env.js') || resource.context.endsWith('/auth') || resource.request.endsWith('/auth/context.js'))) {
