@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Create and refine skills and preferences with the connection and model shown beside the AI action. Drafts use the current Completion settings, including unsaved edits and the configured maximum output tokens.
+- Guidance drafting now explains provider failures, empty responses, and invalid drafts so you can correct the connection or retry.
+
 ## 0.1.3
 
 - Review edits in notebooks and shell files with floating actions and navigation between changed cells.
