@@ -1,11 +1,16 @@
 import {settingsItemManager} from './SettingsItemManager';
-import type {GuidanceDraft,GuidanceKind} from './GuidanceDraft';
+import {guidanceFailure,type GuidanceDraft,type GuidanceKind} from './GuidanceDraft';
 import {addIcon} from '@jupyterlab/ui-components';
 import {PREDEFINED_SKILLS,type Guidance,type Skill} from './Guidance';
 import {element} from './ui';
 
-export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>void,generate:(kind:GuidanceKind,text:string,signal:AbortSignal)=>Promise<GuidanceDraft>,connectionName:string) {
-  let cancel=()=>{};
+export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>void,generate:(kind:GuidanceKind,text:string,signal:AbortSignal)=>Promise<GuidanceDraft>) {
+  let cancel=()=>{},connectionName='';
+  function setConnection(label:string){
+    connectionName=label;
+    for(const hint of form.querySelectorAll('.ft-guidance-connection'))hint.textContent=label||'Select a connection';
+    for(const button of form.querySelectorAll<HTMLButtonElement>('.ft-guidance-ai-action'))button.disabled=!label;
+  }
   const form=element('div','','ft-guidance-form');
   const preferences=element('textarea');preferences.rows=2;preferences.maxLength=800;
   preferences.value=current.preferences;
@@ -67,7 +72,7 @@ export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>v
   }
   for(const skill of current.skills)insert(skill);
   function assist(target:HTMLTextAreaElement,name?:HTMLInputElement){
-    const box=element('div','','ft-guidance-helper'),action=element('button'),apply=element('button','Use draft'),stop=element('button','Cancel');
+    const box=element('div','','ft-guidance-helper'),action=element('button','','ft-guidance-ai-action'),apply=element('button','Use draft'),stop=element('button','Cancel');
     const preview=element('pre','','ft-guidance-preview'),status=element('span','','ft-caption');status.setAttribute('role','status');
     const description=element('input');description.placeholder='Describe what you want';description.setAttribute('aria-label','Draft instructions');
     const generateButton=element('button','Generate');
@@ -77,12 +82,12 @@ export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>v
       controller?.abort();controller=undefined;result=undefined;preview.textContent='';status.textContent='';
       description.hidden=generateButton.hidden=apply.hidden=stop.hidden=preview.hidden=true;
       action.hidden=false;action.textContent=target.value.trim()?'Refine with AI':'Create with AI';
-      action.disabled=!connectionName;action.title=connectionName?'Use '+connectionName:'Save a connection to use AI assistance';
+      action.disabled=!connectionName;
     }
-    reset();box.append(action,description,generateButton,stop,status,preview,apply);
+    reset();box.append(action,element('span',connectionName||'Select a connection','ft-caption ft-guidance-connection'),description,generateButton,stop,status,preview,apply);
     action.onclick=()=>{cancel();cancel=reset;reset();action.hidden=true;description.hidden=generateButton.hidden=stop.hidden=false;
       description.placeholder=target.value.trim()?'What should change? (optional)':'Describe the guidance';
-      status.textContent='Uses '+connectionName;description.focus();};
+      description.focus();};
     generateButton.onclick=async()=>{
       if(!description.value.trim()&&!target.value.trim()&&!name?.value.trim()){status.textContent='Describe the guidance first.';return;}
       generateButton.hidden=description.hidden=true;const active=new AbortController();controller=active;
@@ -92,7 +97,7 @@ export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>v
         if(controller!==active||active.signal.aborted)return;
         result=draft;preview.textContent=draft.kind==='skill'?draft.name+'\n'+draft.instructions:draft.text;
         preview.hidden=apply.hidden=false;status.textContent='Review draft';
-      }catch{if(controller===active){status.textContent=active.signal.aborted?'Draft timed out.':'Could not draft guidance.';generateButton.hidden=description.hidden=false;}}
+      }catch(error){if(controller===active){status.textContent=active.signal.aborted?'Draft timed out after 60 seconds.':guidanceFailure(error);generateButton.hidden=description.hidden=false;}}
       finally{clearTimeout(timeout);}
     };
     apply.onclick=()=>{if(!result)return;
@@ -109,5 +114,5 @@ export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>v
       throw new Error('Give each skill a unique name and instructions before saving.');
     return {preferences:preferences.value.trim(),skills};
   };
-  return {read,cancel:()=>cancel()};
+  return {read,setConnection,cancel:()=>cancel()};
 }
