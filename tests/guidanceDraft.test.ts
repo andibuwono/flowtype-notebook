@@ -36,3 +36,41 @@ it('explains an empty response and exposes only recognized errors',async()=>{
   expect(guidanceFailure(new ProviderError('authentication','API key rejected.'))).toBe('API key rejected.');
   expect(guidanceFailure(new Error('private raw response'))).not.toContain('private raw response');
 });
+
+import {PrivacyProvider} from '../src/privacy/PrivacyProvider';
+import {PrivateTerms,PRIVACY_DEFAULTS,PII_RULE} from '../src/privacy/PII';
+
+describe.each(['skill','preference'] as const)('privacy-enabled %s drafts',kind=>{
+  const brief={current:'',request:'Create best practices for PySpark on YARN'};
+  const signal=new AbortController().signal;
+  function masked(reply:(request:CompletionRequest)=>string,terms?:PrivateTerms){
+    return new PrivacyProvider({id:'test',name:'Test',async *complete(request){
+      for(const char of reply(request))yield char;
+    }},PRIVACY_DEFAULTS,terms,'');
+  }
+  function format(text:string){return JSON.stringify(kind==='skill'?{name:'YARN',instructions:text}:{text});}
+  it('omits placeholder instructions when the brief contains no protected values',async()=>{
+    const mock=masked(request=>{
+      expect(request.systemPrompt).not.toContain(PII_RULE);
+      return format('Check executor memory.');
+    });
+    await expect(draftGuidance(mock,kind,brief,1024,signal)).resolves.toMatchObject({kind});
+  });
+  it('masks quoted private terms and restores them in streamed JSON',async()=>{
+    const terms=new PrivateTerms(),privateTerm='team "alpha"';
+    terms.set(privateTerm);
+    const mock=masked(request=>{
+      const value=JSON.parse(request.prompt!).description.current;
+      expect(value).toMatch(/^FTPII_PRIVATE_/);
+      expect(request.systemPrompt).toContain(PII_RULE);
+      return format(value);
+    },terms);
+    const draft=await draftGuidance(mock,kind,{...brief,current:privateTerm},1024,signal);
+    expect(draft.kind==='skill'?draft.instructions:draft.text).toBe(privateTerm);
+  });
+  it('rejects a damaged placeholder and explains the reason',async()=>{
+    const mock=masked(request=>format(JSON.parse(request.prompt!).description.current.slice(0,-2)));
+    await expect(draftGuidance(mock,kind,{...brief,current:'owner@example.org'},1024,signal)
+      .catch(error=>{throw new Error(guidanceFailure(error));})).rejects.toThrow('placeholder was changed or incomplete');
+  });
+});

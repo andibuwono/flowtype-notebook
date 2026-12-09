@@ -2,17 +2,18 @@ import {PrivacyError} from './privacy/PII';
 import {ProviderError,type CompletionProvider} from './providers/types';
 
 export type GuidanceKind='preference'|'skill';
+export interface GuidanceBrief {name?:string;current:string;request:string}
 export type GuidanceDraft={kind:'preference';text:string}|{kind:'skill';name:string;instructions:string};
 
 class DraftFormatError extends Error {}
 
 export function guidanceFailure(error:unknown):string {
   if(error instanceof ProviderError || error instanceof DraftFormatError)return error.message;
-  if(error instanceof PrivacyError)return 'Privacy masking could not safely process the draft. Review the masking rules and try again.';
+  if(error instanceof PrivacyError)return error.message;
   return 'Draft failed unexpectedly. Check the saved connection and retry.';
 }
 
-export async function draftGuidance(provider:CompletionProvider,kind:GuidanceKind,description:string,maxTokens:number,signal:AbortSignal):Promise<GuidanceDraft>{
+export async function draftGuidance(provider:CompletionProvider,kind:GuidanceKind,description:GuidanceBrief|string,maxTokens:number,signal:AbortSignal):Promise<GuidanceDraft>{
   const format=kind==='skill'
     ? 'Return JSON with "name" (at most 48 characters) and "instructions" (at most 1200 characters).'
     : 'Return JSON with "text" (at most 800 characters).';

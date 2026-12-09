@@ -1,6 +1,6 @@
 {
   "name": "flowtype-notebook",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Frontend-only inline notebook completions and selection editing",
   "license": "MIT",
   "main": "lib/index.js",

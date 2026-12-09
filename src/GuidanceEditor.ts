@@ -1,10 +1,10 @@
 import {settingsItemManager} from './SettingsItemManager';
-import {guidanceFailure,type GuidanceDraft,type GuidanceKind} from './GuidanceDraft';
+import {guidanceFailure,type GuidanceBrief,type GuidanceDraft,type GuidanceKind} from './GuidanceDraft';
 import {addIcon} from '@jupyterlab/ui-components';
 import {PREDEFINED_SKILLS,type Guidance,type Skill} from './Guidance';
 import {element} from './ui';
 
-export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>void,generate:(kind:GuidanceKind,text:string,signal:AbortSignal)=>Promise<GuidanceDraft>) {
+export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>void,generate:(kind:GuidanceKind,text:GuidanceBrief,signal:AbortSignal)=>Promise<GuidanceDraft>) {
   let cancel=()=>{},connectionName='';
   function setConnection(label:string){
     connectionName=label;
@@ -93,7 +93,7 @@ export function guidanceEditor(panel:HTMLElement,current:Guidance,onChange:()=>v
       generateButton.hidden=description.hidden=true;const active=new AbortController();controller=active;
       const timeout=setTimeout(()=>active.abort(),60000);status.textContent='Drafting…';
       try{
-        const draft=await generate(name?'skill':'preference',JSON.stringify({name:name?.value,current:target.value,request:description.value}),active.signal);
+        const draft=await generate(name?'skill':'preference',{name:name?.value,current:target.value,request:description.value},active.signal);
         if(controller!==active||active.signal.aborted)return;
         result=draft;preview.textContent=draft.kind==='skill'?draft.name+'\n'+draft.instructions:draft.text;
         preview.hidden=apply.hidden=false;status.textContent='Review draft';

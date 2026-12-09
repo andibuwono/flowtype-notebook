@@ -16,6 +16,7 @@ export class PrivacyError extends Error {constructor(message='A protected placeh
 export class PiiSession {
  private nonce=Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>v.toString(16).padStart(2,'0')).join('');
  private originals=new Map<string,string>();private values=new Map<string,string>();
+ get hasProtectedValues():boolean{return this.values.size>0;}
  readonly prefix=`FTPII_`;
  constructor(private settings:PrivacySettings,private terms:readonly string[]=[],private credentials:readonly string[]=[],private scanRules?:RuleScanner){if(settings.piiRules&&!scanRules)throw new PrivacyError('Privacy rules must be validated before generating.');}
  mask(text:string):string {
@@ -52,7 +53,7 @@ export class PiiSession {
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([name,item])=>[name,this.maskValue(item,name)]));
   return value;
  }
- maskStructured(text:string):string {try{return JSON.stringify(this.maskValue(JSON.parse(text)));}catch{return this.mask(text);}}
+ maskStructured(text:string):string {let value:unknown;try{value=JSON.parse(text);}catch{return this.mask(text);}return JSON.stringify(this.maskValue(value));}
  restore(text:string,json=false):string {const stream=this.restorer(json);return stream.push(text,true);}
  restoreValue<T>(value:T):T {
   if(typeof value==='string')return this.restore(value) as T;

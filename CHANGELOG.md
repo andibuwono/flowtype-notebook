@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Skill and preference drafts now mask private terms containing quotes and restore them in streamed responses.
+- FlowType only requests placeholder preservation when a request contains masked values. If a draft contains a damaged placeholder, the editor explains the failure and lets you retry.
+
 ## 0.1.4
 
 - Create and refine skills and preferences with the connection and model shown beside the AI action. Drafts use the current Completion settings, including unsaved edits and the configured maximum output tokens.
