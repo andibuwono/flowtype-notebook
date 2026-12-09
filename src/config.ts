@@ -1,5 +1,5 @@
 import type {UsageLedger} from './UsageLedger';
-import {normalizeGuidance,type Guidance} from './Guidance';
+import {normalizeGuidance,STARTER_SKILLS,type Guidance} from './Guidance';
 import {DEFAULT_MODEL_WINDOW,MAX_MODEL_WINDOW,MAX_ASK_CONTEXT} from './ContextBudget';
 import {defaultPiiRules,validatePiiRules} from './privacy/RegexRules';
 import {PRIVACY_DEFAULTS,type PrivacySettings,type PrivateTerms} from './privacy/PII';
@@ -29,7 +29,7 @@ export interface Settings extends PrivacySettings,Guidance {
   delay:number; minimumCharacters:number; before:number; after:number; maxTokens:number;
   temperature:number; streaming:boolean; kernelHints:boolean; neighborCells:boolean; contextTokens:number; contextCells:number; reasoningMode:ProviderConfig['reasoningMode']; inlineReasoningMode:'inherit'|NonNullable<ProviderConfig['reasoningMode']>;
 }
-export const DEFAULTS:Settings={...PRIVACY_DEFAULTS,preferences:'',skills:[],activeConnectionId:'',connections:[],contextWindow:DEFAULT_MODEL_WINDOW,askEngine:'pi',askContextScope:'whole',askContextTokens:4000,libraryPaths:[],enabled:true,provider:'openai-compatible',baseURL:'',model:'',headers:{},delay:500,minimumCharacters:10,before:2000,after:300,maxTokens:4096,temperature:0.2,streaming:true,kernelHints:false,neighborCells:true,contextTokens:2000,contextCells:12,reasoningMode:'auto',inlineReasoningMode:'inherit'};
+export const DEFAULTS:Settings={...PRIVACY_DEFAULTS,preferences:'',skills:STARTER_SKILLS,activeConnectionId:'',connections:[],contextWindow:DEFAULT_MODEL_WINDOW,askEngine:'pi',askContextScope:'whole',askContextTokens:4000,libraryPaths:[],enabled:true,provider:'openai-compatible',baseURL:'',model:'',headers:{},delay:500,minimumCharacters:10,before:2000,after:300,maxTokens:4096,temperature:0.2,streaming:true,kernelHints:false,neighborCells:true,contextTokens:2000,contextCells:12,reasoningMode:'auto',inlineReasoningMode:'inherit'};
 /** Explicit UI debug switch: ?flowtypeMock=1/0 or a localStorage override. */
 export function debugProviderEnabled():boolean {
   try {

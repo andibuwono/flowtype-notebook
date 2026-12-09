@@ -15,7 +15,7 @@ import {pythonSuiteAt,urlFieldValues} from './completion/InlineQuality';
 
 export type FileWidget=NonNullable<IEditorTracker['currentWidget']>;
 export function fileType(path:string){
-  if(/\.py$/i.test(path))return 'code';
+  if(/\.(py|sh)$/i.test(path))return 'code';
   if(/\.(md|markdown|txt)$/i.test(path))return 'markdown';
 }
 
@@ -88,7 +88,7 @@ export class FileEditorCompanion {
     const valid=()=>this.current===widget&&path===widget.context.path&&editor.hasFocus()&&view.state.doc===doc&&view.state.selection.ranges.length===1&&view.state.selection.main.empty&&view.state.selection.main.head===pos&&!abort.signal.aborted;
     const timeout=setTimeout(()=>abort.abort(),60000);
     try{
-      const provider=this.provider(true),mime=editor.model.mimeType;
+      const provider=this.provider(true),mime=/\.sh$/i.test(path)?'text/x-sh':editor.model.mimeType;
       const request=notebookCompletionRequest({source:input,cursor:from,type,mime,surface:'file',blankLine:!!range,before:settings.before,after:settings.after,maxTokens:settings.maxTokens,minimumOutputTokens:provider.minimumOutputTokens});
       const candidate={source:input,cursor:from,type,mime,prefix:request.prefix,suffix:request.suffix??'',raw:'',suite:pythonSuiteAt(input,from,type,mime),urls:urlFieldValues(type,request.prefix,request.suffix??'',()=>[])};
       if(candidate.urls?.size===0)return;

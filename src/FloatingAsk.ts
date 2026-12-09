@@ -14,8 +14,12 @@ export class FloatingAsk {
  private visibility:MutationObserver;
  private motion?:Animation;
 
+ private fold?:Animation;
+ private closing=false;
+
+
  private columnInsets={left:0,right:0};
- private frame=0;private disposed=false;private floating=false;private inlineHeight=0;
+ private frame=0;private disposed=false;private floating=false;
  private scrolls:{node:HTMLElement;top:number;left:number}[]=[];
  constructor(private panel:HTMLElement,content:HTMLElement,openTask:()=>void){
   this.node.className='ft-ask-window';this.node.dataset.placement='inline';
@@ -32,7 +36,23 @@ export class FloatingAsk {
   if(this.home.parentElement)this.observer.observe(this.home.parentElement);
   this.visibility=new MutationObserver(this.schedule);this.visibility.observe(panel,{attributes:true,attributeFilter:['class','style','hidden']});
   window.addEventListener('scroll',this.schedule,true);window.addEventListener('resize',this.schedule);window.visualViewport?.addEventListener('resize',this.schedule);window.visualViewport?.addEventListener('scroll',this.schedule);
+  this.animateHeight(0,this.node.offsetHeight);
   this.schedule();
+ }
+ private animateHeight(from:number,to:number):Animation|undefined {
+  this.fold?.cancel();
+  if(from===to||!this.home.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  this.fold=this.home.animate([{height:from+'px',overflow:'clip'},{height:to+'px',overflow:'clip'}],{duration:150,easing:'ease-out'});
+  return this.fold;
+ }
+ async foldClosed():Promise<void>{
+  this.closing=true;this.node.inert=true;this.restoreActions();
+  const height=this.home.getBoundingClientRect().height;
+  this.home.style.height='0px';this.home.style.overflow='clip';
+  const fold=this.animateHeight(height,0);
+  const fade=!matchMedia('(prefers-reduced-motion: reduce)').matches
+   ?this.node.animate([{opacity:1},{opacity:0}],{duration:120,fill:'forwards'}):undefined;
+  await Promise.allSettled([fold?.finished,fade?.finished]);
  }
  private viewport():WindowViewport {const v=window.visualViewport;return {left:v?.offsetLeft??0,top:v?.offsetTop??0,width:v?.width??innerWidth,height:v?.height??innerHeight};}
  private schedule=():void=>{if(!this.frame&&!this.disposed)this.frame=requestAnimationFrame(()=>{this.frame=0;this.place();});};
@@ -44,7 +64,7 @@ export class FloatingAsk {
  }
  private restoreScroll():void{for(const scroll of this.scrolls){scroll.node.scrollTop=scroll.top;scroll.node.scrollLeft=scroll.left;}this.scrolls=[];}
  private place():void {
-  if(this.disposed)return;
+  if(this.disposed||this.closing)return;
   const panel=this.panel.getBoundingClientRect(),viewport=this.viewport();
   this.node.hidden=!this.panel.isConnected||panel.width===0||panel.height===0||!!this.panel.closest('.lm-mod-hidden');if(this.node.hidden){this.restoreActions();return;}
   const notebook=this.panel.querySelector('.jp-Notebook')?.getBoundingClientRect()??panel;
@@ -79,7 +99,10 @@ export class FloatingAsk {
   const previous=moving?this.node.getBoundingClientRect():undefined;
   if(moving)this.motion?.cancel();
   if(floating){
-   if(!this.floating){this.inlineHeight=this.node.getBoundingClientRect().height;this.home.style.height=`${this.inlineHeight}px`;this.move(document.body);}
+   if(!this.floating){
+    const height=this.home.getBoundingClientRect().height;
+    this.home.style.height='0px';this.move(document.body);this.animateHeight(height,0);
+   }
    this.floating=true;this.node.dataset.placement='floating';
    // The full card follows its notebook column, including horizontal resize.
    const width=column.right-column.left;
@@ -87,10 +110,10 @@ export class FloatingAsk {
    const bounds=fitAskWindow({left:column.left,top:bottom-maxHeight,width:Math.min(width,right-left),height:maxHeight},{left:left-8,top:top-8,width:right-left+16,height:bottom-top+16});
    Object.assign(this.node.style,{left:`${bounds.left}px`,bottom:`${innerHeight-bottom}px`,width:`${bounds.width}px`,maxHeight:`${maxHeight}px`});
   }else{
+   const height=this.home.getBoundingClientRect().height;
    this.floating=false;this.node.dataset.placement='inline';this.move(this.home);
    this.node.style.cssText='';this.home.style.height='';
-
-   this.inlineHeight=this.node.getBoundingClientRect().height;
+   if(moving)this.animateHeight(height,this.node.offsetHeight);
   }
   this.restoreScroll();
   if(previous&&this.body.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&viewport.height>=innerHeight-80){
@@ -105,8 +128,7 @@ export class FloatingAsk {
   this.actions.style.cssText='';this.actionHome.style.minHeight='';
  }
  update(_mode:string,_status:string):void{this.schedule();}
- setNavigation(node:HTMLElement):void {this.body.firstElementChild?.append(node);}
  /** Explicit return also mounts naturally when called after scrollToItem. */
- open():void{if(this.home.isConnected){this.floating=false;this.node.dataset.placement='inline';this.move(this.home);this.node.style.cssText='';this.home.style.height='';this.restoreScroll();this.home.scrollIntoView({block:'nearest'});}this.schedule();}
- dispose():void {if(this.disposed)return;this.disposed=true;this.motion?.cancel();if(this.frame)cancelAnimationFrame(this.frame);this.observer.disconnect();this.visibility.disconnect();window.removeEventListener('scroll',this.schedule,true);window.removeEventListener('resize',this.schedule);window.visualViewport?.removeEventListener('resize',this.schedule);window.visualViewport?.removeEventListener('scroll',this.schedule);this.actions.remove();this.node.remove();this.home.remove();}
+ open():void{if(this.closing)return;if(this.home.isConnected){const wasFloating=this.floating;this.floating=false;this.node.dataset.placement='inline';this.move(this.home);this.node.style.cssText='';this.home.style.height='';this.restoreScroll();if(wasFloating)this.animateHeight(0,this.node.offsetHeight);this.home.scrollIntoView({block:'nearest'});}this.schedule();}
+ dispose():void {if(this.disposed)return;this.disposed=true;this.motion?.cancel();this.fold?.cancel();if(this.frame)cancelAnimationFrame(this.frame);this.observer.disconnect();this.visibility.disconnect();window.removeEventListener('scroll',this.schedule,true);window.removeEventListener('resize',this.schedule);window.visualViewport?.removeEventListener('resize',this.schedule);window.visualViewport?.removeEventListener('scroll',this.schedule);this.actions.remove();this.node.remove();this.home.remove();}
 }

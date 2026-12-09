@@ -62,6 +62,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   const review=element('section','ft-managed-result');
   const head=element('div','ft-managed-result-head'),heading=element('strong','','Proposed edit');
   const apply=element('button','ft-managed-small ft-managed-small-accept','Apply');
+  apply.dataset.reviewApply='';
   const actions=element('div','ft-managed-result-actions');
   const discard=element('button','ft-managed-small','Discard');
   actions.append(discard,apply);head.append(heading,actions);
@@ -76,7 +77,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   let controller:AbortController|undefined,replacement:string|undefined;
   const reset=()=>{
     controller?.abort();controller=undefined;replacement=undefined;apply.disabled=true;
-    review.hidden=true;actions.hidden=mode==='explain';apply.hidden=mode==='explain';generate.disabled=mode==='edit'&&!prompt.value.trim();preview.replaceChildren();answer.textContent='';status.textContent='';
+    review.hidden=true;actions.hidden=mode==='explain';apply.hidden=true;generate.disabled=mode==='edit'&&!prompt.value.trim();preview.replaceChildren();answer.textContent='';status.textContent='';
   };
   const stale=()=>{if(!valid()){reset();generate.disabled=true;status.textContent='File or selection changed. Reopen Ask to use the new text.';}};
   const close=()=>finish(false);
@@ -97,10 +98,11 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
   const layout=()=>{
     setOptions(false);
     if(desktop.matches){
+      actions.append(apply);
       meta.replaceChildren(desktopConnection,guidance.node,back,generate);
       composer.desktop(meta,identity,scope,[settingsButton,dismiss]);
     }else{
-      composer.compact(meta);
+      composer.compact(meta);phoneActions.append(apply);
       meta.replaceChildren(identity,scope,options,back,settingsButton,dismiss);
       details.append(guidance.node);
     }
@@ -116,7 +118,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     generate.disabled=true;status.textContent='Generating…';
     try{
       const settings=getSettings();
-      const payload={purpose:mode,instruction:guidedInstruction(instruction||'Explain this passage.',settings,guidance.selected??matchingSkill(instruction,settings.skills)?.name),language:editor.model.mimeType,selectedText:original};
+      const payload={purpose:mode,instruction:guidedInstruction(instruction||'Explain this passage.',settings,guidance.selected??matchingSkill(instruction,settings.skills)?.name),language:/\.sh$/i.test(path)?'text/x-sh':editor.model.mimeType,selectedText:original};
       assertAskFits(payload,settings);
       let raw='';
       for await(const chunk of provider().complete({prefix:'',prompt:JSON.stringify(payload),systemPrompt:explain?
@@ -135,7 +137,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
       replacement=value.replacement;
       renderLineReview(preview,lineDiff(original,replacement));
       heading.textContent='Proposed edit';review.hidden=false;
-      apply.disabled=replacement===original;status.textContent=apply.disabled?'No changes proposed.':'';
+      apply.hidden=false;apply.disabled=replacement===original;status.textContent=apply.disabled?'No changes proposed.':'';
     }catch(error){if(controller===abort)status.textContent=deadline.reason?deadline.message:error instanceof Error?error.message:'Request failed.';}
     finally{deadline.close();if(controller===abort){controller=undefined;generate.disabled=!valid();}}
   };
@@ -178,6 +180,8 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     unmount=mountFileAsk(view,range.from,range.to,anchor);
     floating=new FloatingAsk(view.scrollDOM,body,returnToLines);
     floating.node.classList.add('ft-file-window');
+    // On phones, the action row can be docked outside the composer.
+    phoneActions.onkeydown=body.onkeydown;
     prompt.focus({preventScroll:true});
     if(await outcome&&valid()&&replacement!==undefined&&!apply.disabled){
       const shared=editor.model.sharedModel as typeof editor.model.sharedModel & {undoManager?:{stopCapturing():void}};
@@ -187,6 +191,7 @@ export async function askFile(widget:FileWidget,active:()=>boolean,getSettings:(
     }
   }finally{
     controller?.abort();controller=undefined;
+    if(!signal.aborted&&!widget.isDisposed)await floating?.foldClosed();
     floating?.dispose();floating=undefined;unmount?.(widget.isDisposed);
     if(active()&&!widget.isDisposed)editor.focus();
     desktop.removeEventListener('change',layout);guidance.dispose();

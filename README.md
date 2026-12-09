@@ -1,6 +1,6 @@
 # FlowType Notebook
 
-FlowType Notebook is a coding companion for JupyterLab. It suggests code and Markdown while you type, shows proposed edits as a diff you can review, and explains notebook cells with links back to their source. It also works in standalone Python, Markdown, and text files.
+FlowType Notebook is a coding companion for JupyterLab. It suggests code and Markdown while you type, shows proposed edits as a diff you can review, and explains notebook cells with links back to their source. It also works in standalone Python, shell (`.sh`), Markdown, and text files.
 
 ![FlowType reviewing a change to calculate the mean sale in a JupyterLab notebook](docs/images/notebook-review.png)
 
@@ -14,12 +14,6 @@ For the PyPI release:
 
 ```sh
 python -m pip install flowtype-notebook
-```
-
-For a local build of 0.1.2 before publication:
-
-```sh
-python -m pip install ./dist/flowtype_notebook-0.1.2-py3-none-any.whl
 ```
 
 Restart JupyterLab and reload its browser tab. The wheel includes the built frontend. To confirm installation, run `jupyter labextension list` and look for `flowtype-notebook` marked **enabled** and **OK**.
@@ -41,15 +35,15 @@ Provider presets include Telkomsel OCTA, OpenCode Go, OpenRouter, OpenAI, DeepSe
 | Extract a helper | Select Python cells and ask “Move this function into helpers.py and update requirements.txt.” Review the module, dependency additions, and notebook imports together before applying. |
 | Revisit an edit | Open **FlowType Notebook: Session edit history** to inspect applied notebook changes. **Undo last Ask** can revert a group while its cells and files still match. |
 
-In a standalone `.py`, `.md`, `.markdown`, or `.txt` file, select text and choose **Ask about this file…** from the context menu. Ask and Explain target the complete selected lines. With only a cursor, the whole file is the target, subject to the context budget. The review opens beneath the target and follows you when you scroll. Use the editor’s normal Undo after applying a file edit.
+In a standalone `.py`, `.sh`, `.md`, `.markdown`, or `.txt` file, select text and choose **Ask about this file…** from the context menu. Ask and Explain target the complete selected lines. With only a cursor, the whole file is the target, subject to the context budget. The review opens beneath the target and follows you when you scroll. Use the editor’s normal Undo after applying a file edit.
 
-In **Settings → Guidance**, save preferences for every Ask and Explain request, such as “Use pandas and explain assumptions briefly.” A skill is a named set of reusable instructions. Notebook and file tasks default to **Auto**. Pi can load a relevant skill by name during an edit; single-request tasks match the prompt against saved skills locally. Open **Guidance · Auto**, uncheck **Auto**, then select one or more skills for this task. Choosing Auto again clears every manual check. Turning Auto off with no skills checked uses only your saved preferences. Under **Draft with AI**, describe the guidance you want, choose **Draft preference** or **Draft skill**, review the result, then use it and **Save**. Drafting sends only your description and the requested guidance type through the saved active connection.
+In **Settings → Guidance**, save preferences for every Ask and Explain request, such as “Use pandas and explain assumptions briefly.” New settings start with **Data quality**, **Exploratory analysis**, and **Incremental pipelines**. Choose **Add skill** and select a predefined skill to add a template or restore a removed skill, then click **Save**. The library also includes **Metrics and joins**, **Predictive modelling**, **Model evaluation**, and **Experiment analysis**. Each saved copy is editable. Notebook and file tasks default to **Auto**. Pi can load a relevant skill by name during an edit; single-request tasks match the prompt against saved skills locally. Open **Guidance · Auto**, uncheck **Auto**, then select one or more skills for this task. Choosing Auto again clears every manual check. Turning Auto off with no skills checked uses only your saved preferences. Use **Create with AI** or **Refine with AI** beside the skill or preferences field. Review the draft, choose **Use draft**, then **Save**. Drafting sends the field contents, skill name when applicable, and your instructions through the saved active connection.
 
 ## Privacy and usage
 
 FlowType sends the prompt and relevant source to the active model connection. Notebook inline suggestions can use earlier cells. For Ask and Explain, you choose the context scope and whether to include outputs. Standalone file Ask uses a direct request.
 
-API keys stay in browser-tab memory by default. **Remember key for 7 days** enables encrypted browser storage on HTTPS or localhost. Review the privacy rules for email addresses, phone numbers, IP addresses, and credentials before working with sensitive data. **Usage** shows request counts and provider-reported tokens per connection. Cancelled requests can lack a final token count.
+API keys stay in browser-tab memory by default. **Remember key for 7 days** enables encrypted browser storage on HTTPS or localhost. Review the privacy rules for email addresses, phone numbers, IP addresses, and credentials before working with sensitive data. **Usage** shows request counts and provider-reported tokens per connection. The activity chart shows request intensity across connections, with 14 UTC days as columns and four six-hour bands as rows. Older undated totals remain in lifetime usage. Cancelled requests can lack a final token count.
 
 ## Troubleshooting
 

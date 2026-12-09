@@ -31,23 +31,31 @@ html.ft-native-skin {
     outline-offset:-2px !important;
   }
 
-  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+  /* The task composer uses quiet secondary actions; settings dialogs use filled controls. */
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-file-window,.ft-cell-proposal,
+    .ft-explain-pane,.ft-phone-actions,.ft-notebook-navigator) {
+    --ft-secondary-fill:transparent;
+    --ft-secondary-edge:transparent;
+    --ft-secondary-hover:var(--jp-layout-color2);
+  }
+
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-file-window,.ft-cell-proposal,.ft-explain-pane,.ft-cursor-cue,.ft-phone-actions,.ft-inline-edit,
     .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
     button:where(:not(.ft-explain-cell-link,[role=tab],.ft-connection-item,.ft-history-entry)) {
-    border:1px solid transparent !important;
+    border:1px solid var(--ft-secondary-edge,var(--jp-border-color2)) !important;
     color:var(--jp-ui-font-color1) !important;
-    background:transparent !important;
+    background:var(--ft-secondary-fill,var(--jp-layout-color2)) !important;
     box-shadow:none !important;
     justify-content:center;
   }
 
-  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-file-window,.ft-cell-proposal,.ft-explain-pane,.ft-cursor-cue,.ft-phone-actions,.ft-inline-edit,
     .ft-notebook-navigator,.jp-Dialog-content:has(.ft-settings,.ft-history))
     button:where(:not(.ft-explain-cell-link,[role=tab],.ft-connection-item,.ft-history-entry)):where(:hover:enabled) {
-    background:var(--jp-layout-color2) !important;
+    background:var(--ft-secondary-hover,var(--jp-layout-color3)) !important;
   }
 
-  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-phone-actions,.ft-inline-edit,
+  html.ft-native-skin :where(.ft-managed-bar,.ft-managed-result,.ft-file-window,.ft-cell-proposal,.ft-phone-actions,.ft-inline-edit,
     .jp-Dialog-content:has(.ft-settings,.ft-history))
     button:is(.ft-managed-generate,.ft-managed-accept,.ft-managed-small-accept,.jp-mod-accept):not(:disabled) {
     background:var(--jp-brand-color1) !important;
@@ -55,7 +63,9 @@ html.ft-native-skin {
     color:var(--jp-ui-inverse-font-color1) !important;
   }
 
-  html.ft-native-skin :is(.ft-managed-bar:has(.ft-managed-accept:not([hidden])),.ft-phone-actions:has(.ft-managed-accept:not([hidden]))) button.ft-managed-generate,
+  html.ft-native-skin :is(.ft-managed-bar:has(.ft-managed-accept:not([hidden])),.ft-phone-actions:has(.ft-managed-accept:not([hidden]))) button.ft-managed-generate {
+    background:transparent !important;color:var(--jp-ui-font-color1) !important;border-color:transparent !important;
+  }
   html.ft-native-skin .ft-managed-bar .ft-managed-extra-panel button[aria-pressed=true] {
     background:var(--jp-layout-color2) !important;
     color:var(--jp-ui-font-color1) !important;
@@ -296,8 +306,6 @@ html.ft-native-skin .ft-file-window .ft-file-ask .ft-managed-main > .ft-managed-
 .ft-settings .ft-guidance-form .ft-field {display:grid;gap:6px;}
 .ft-settings .ft-guidance-form :is(input,textarea) {box-sizing:border-box;width:100%;min-width:0;}
 .ft-settings .ft-guidance-form textarea {resize:vertical;}
-.ft-settings .ft-guidance-list:empty {display:none;}
-.ft-settings .ft-guidance-list {display:grid;gap:12px;}
 .ft-settings .ft-guidance-skill {border-top:1px solid var(--jp-border-color2);padding-top:12px;}
 .ft-settings button.ft-guidance-add,.ft-settings button.ft-guidance-remove {padding-inline:10px;min-height:32px;}
 .ft-settings button.ft-guidance-add {display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
@@ -373,7 +381,7 @@ html.ft-native-skin .ft-glyph-icon {color:var(--jp-brand-color1) !important;}
   }
   html.ft-native-skin .ft-ask-window .ft-managed-bar button {box-shadow:none !important;}
   html.ft-native-skin .ft-ask-window :is(.ft-managed-generate,.ft-managed-small-accept):disabled {
-    background:var(--jp-layout-color2) !important;
+    background:transparent !important;
     color:var(--jp-ui-font-color2) !important;
     opacity:.7;
   }
@@ -449,3 +457,197 @@ html.ft-native-skin .ft-cell-scopes > .ft-notebook-navigation-inline {
   .ft-skill-popup label {min-height:44px;gap:10px;}
   .ft-skill-popup input {width:16px;height:16px;flex:none;}
 }
+
+@media(max-width:700px) {
+  html.ft-native-skin .ft-file-window .ft-file-phone-actions:has([data-review-apply]:not([hidden])) {display:flex !important;}
+}
+
+html.ft-native-skin .ft-cell-scopes:has(> .ft-notebook-navigation-inline:not([hidden])) > .ft-managed-scope {
+  display:none;
+}
+
+/* Follow a long cell review only until the end of its proposal. */
+html.ft-native-skin .jp-Cell:has(> .ft-cell-proposal) {
+  overflow:clip;
+}
+html.ft-native-skin .jp-Cell > .ft-cell-proposal:has(> .ft-managed-result-head [data-managed-accept]) {
+  overflow:visible;
+}
+html.ft-native-skin .ft-cell-proposal > .ft-managed-result-head:has([data-managed-accept]) {
+  position:sticky;
+  top:0;
+  z-index:2;
+}
+
+.ft-settings .ft-rule-options {min-width:0;border:0;padding:0;display:grid;gap:3px;}
+.ft-settings .ft-rule-options legend {font-weight:600;padding:0 0 4px;}
+.ft-settings .ft-rule-options > label {display:flex;align-items:center;gap:8px;min-height:28px;margin:0;}
+.ft-rule-labels > span {white-space:nowrap;}
+.ft-settings .ft-rule-options label:has(input[type=radio]) {position:relative;cursor:pointer;}
+.ft-settings .ft-rule-options input[type=radio] {position:absolute;opacity:0;inset-inline-start:0;}
+.ft-settings .ft-rule-options input[type=radio] + span {display:inline-flex;align-items:center;gap:8px;}
+.ft-settings .ft-rule-options input[type=radio] + span::before {
+  content:'';box-sizing:border-box;width:16px;height:16px;border-radius:50%;border:1px solid var(--jp-ui-font-color2);
+}
+.ft-settings .ft-rule-options input[type=radio]:checked + span::before {border:5px solid var(--jp-brand-color1);}
+.ft-settings .ft-rule-options input[type=radio]:focus-visible + span {outline:2px solid var(--jp-brand-color1);outline-offset:2px;}
+@media(max-width:700px),(pointer:coarse) {
+  .ft-settings .ft-rule-options > label {min-height:44px;}
+}
+
+.ft-settings .ft-catalog-row {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;
+  gap:8px;padding-inline:8px;border-block-start:1px solid var(--jp-border-color2);
+}
+.ft-settings .ft-catalog-row summary {padding-block:8px;cursor:pointer;}
+.ft-settings .ft-catalog-row details[open] p {margin-block-end:8px;}
+@media(max-width:700px),(pointer:coarse) {
+  .ft-settings .ft-catalog-row summary {box-sizing:border-box;min-height:44px;align-content:center;}
+}
+
+.ft-settings .ft-item-manager {display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,2fr);gap:16px;align-items:start;}
+.ft-settings .ft-item-rail,.ft-settings .ft-item-picker,.ft-settings .ft-item-editor > div {display:grid;gap:8px;min-width:0;}
+.ft-settings .ft-item-rail > button,.ft-settings .ft-item-picker > button {justify-self:start;}
+.ft-settings .ft-item-manager [hidden] {display:none !important;}
+.ft-settings .ft-item-manager .ft-catalog-row {align-items:center;}
+@media(max-width:700px) {
+  .ft-settings .ft-item-manager {grid-template-columns:minmax(0,1fr);gap:12px;}
+  .ft-settings .ft-item-rail {grid-template-columns:minmax(0,1fr);align-items:center;}
+  .ft-settings .ft-item-rail > button {grid-column:1;grid-row:auto;}
+  .ft-settings .ft-item-rail > .ft-connection-list {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px;}
+}
+@media(max-width:700px) {
+  html.ft-native-skin .ft-settings .ft-item-rail .ft-connection-list {display:grid;grid-template-columns:minmax(0,1fr);}
+  html.ft-native-skin .ft-settings .ft-item-rail .ft-connection-item {min-width:0;width:100%;overflow-wrap:anywhere;}
+  html.ft-native-skin .ft-settings .ft-item-manager:has(.ft-item-picker:not([hidden])) .ft-connection-list {display:none;}
+}
+
+/* Separate selection, editing, and template choices with the same panel treatment. */
+html.ft-native-skin .ft-settings :is(.ft-connections,.ft-item-rail,.ft-item-picker,.ft-item-editor,
+  .ft-settings-workspace:not(.ft-global-settings) > .ft-settings-editor) {
+  box-sizing:border-box;min-width:0;border:1px solid var(--jp-border-color1);border-radius:var(--ft-button-radius);
+  padding:12px;background:var(--jp-layout-color1);
+}
+html.ft-native-skin .ft-settings :is(.ft-connections,.ft-item-rail) {background:var(--jp-layout-color0);}
+html.ft-native-skin .ft-settings .ft-connection-list button.ft-connection-item {
+  text-align:start;align-items:start;justify-content:center;padding-inline:10px;
+  background:var(--jp-layout-color2);border:1px solid var(--jp-border-color2);
+}
+html.ft-native-skin .ft-settings .ft-connection-list button.ft-connection-item[aria-pressed=true] {
+  border-inline-start:3px solid var(--jp-brand-color1);background:var(--jp-brand-color3);
+}
+html.ft-native-skin .ft-settings .ft-guidance-form > details {margin:0;padding:8px 12px;border:1px solid var(--jp-border-color2);}
+html.ft-native-skin .ft-settings .ft-guidance-form > details > summary {margin:0;padding:4px 0;}
+html.ft-native-skin .ft-settings .ft-guidance-form > details[open] > summary {margin-bottom:8px;}
+html.ft-native-skin .ft-settings .ft-settings-workspace:has(> .ft-connections:not([hidden])) {
+  gap:12px !important;
+}
+html.ft-native-skin .ft-settings .ft-settings-workspace > .ft-connections {padding:12px !important;}
+
+html.ft-native-skin .ft-settings .ft-connections :is(.ft-new-connection,.ft-connection-list,.ft-connection-item) {width:100%;box-sizing:border-box;margin-inline:0;}
+html.ft-native-skin .ft-settings .ft-settings-editor {min-width:0;}
+html.ft-native-skin .ft-settings .ft-settings-panel {box-sizing:border-box;padding-inline:4px 12px !important;scrollbar-gutter:stable;}
+html.ft-native-skin .ft-settings .ft-profile-tabs:not([hidden]) {display:flex;gap:8px;margin-block:8px;}
+.ft-model-fields {display:grid;gap:8px;padding-block:8px;}
+.ft-settings .ft-item-manager {align-items:stretch;}
+.ft-settings .ft-item-rail {align-content:start;}
+.ft-settings .ft-item-editor {align-content:start;}
+.ft-settings .ft-saved-item {display:flex;align-items:stretch;min-width:0;gap:4px;}
+.ft-settings .ft-saved-item .ft-connection-item {flex:1;min-width:0;}
+.ft-settings .ft-rule-test {border-block-start:1px solid var(--jp-border-color1);margin-top:12px;padding-block:12px;display:grid;gap:8px;}
+.ft-settings .ft-rule-test button {justify-self:start;}
+.ft-guidance-helper {display:flex;align-items:center;flex-wrap:wrap;gap:6px;}
+.ft-guidance-helper :is(input,pre) {flex-basis:100%;}
+.ft-settings .ft-usage-chart {margin:16px 0;padding:12px;border:1px solid var(--jp-border-color2);}
+.ft-usage-map {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:2px;font-variant-numeric:tabular-nums;}
+.ft-usage-map caption {text-align:start;margin-bottom:8px;font-weight:600;}
+.ft-usage-map th {font-size:var(--jp-ui-font-size0);font-weight:400;color:var(--jp-ui-font-color2);}
+.ft-usage-map th:first-child {width:5ch;white-space:nowrap;}
+.ft-usage-map td {height:16px;padding:0;border-radius:2px;cursor:pointer;}
+.ft-usage-map td:focus-visible {outline:2px solid var(--jp-ui-font-color0);}
+.ft-usage-chart [data-level="0"] {background:var(--jp-layout-color2);}
+.ft-usage-chart [data-level="1"] {background:color-mix(in srgb,var(--jp-success-color1) 25%,var(--jp-layout-color1));}
+.ft-usage-chart [data-level="2"] {background:color-mix(in srgb,var(--jp-success-color1) 50%,var(--jp-layout-color1));}
+.ft-usage-chart [data-level="3"] {background:color-mix(in srgb,var(--jp-success-color1) 76%,var(--jp-layout-color1));}
+.ft-usage-chart [data-level="4"] {background:var(--jp-success-color0);}
+.ft-usage-legend,.ft-usage-legend span {display:flex;align-items:center;gap:4px;}
+.ft-usage-legend {flex-wrap:wrap;gap:10px;margin-block:8px;font-size:var(--jp-ui-font-size0);}
+.ft-usage-legend i {width:10px;height:10px;border-radius:2px;}
+
+html.ft-native-skin .ft-settings .ft-connections .ft-connection-list {padding-inline:0;box-sizing:border-box;}
+@media(max-width:700px) {
+  html.ft-native-skin .ft-settings .ft-privacy-rules .ft-item-rail .ft-connection-list {grid-template-columns:minmax(0,1fr);}
+  html.ft-native-skin .ft-settings .ft-saved-item .ft-connection-item {flex-direction:row;justify-content:space-between;text-align:start;}
+}
+
+/* Settings scroll containers own the breathing room at the scrollbar edge. */
+@layer flowtype-controls {
+  html.ft-native-skin .ft-settings {
+    --ft-scroll-inset:12px;
+    --ft-list-border:var(--jp-border-color1);
+  }
+  html.ft-native-skin .ft-settings .ft-profile-header,
+  html.ft-native-skin .ft-settings .ft-settings-panel {
+    box-sizing:border-box;
+    padding-inline:0 var(--ft-scroll-inset) !important;
+    scrollbar-gutter:stable;
+  }
+  html.ft-native-skin .ft-settings .ft-profile-header {overflow:hidden;scrollbar-width:thin;}
+  html.ft-native-skin .jp-Dialog-content:has(.ft-settings) :is(.ft-select-options,.ft-model-options,.ft-regex-preview) {
+    padding-inline-end:var(--ft-scroll-inset,12px) !important;
+  }
+  html.ft-native-skin .ft-settings .ft-connections .ft-connection-list {
+    padding-inline:0 8px !important;
+  }
+  html.ft-native-skin .ft-settings .ft-connections .ft-new-connection {
+    width:calc(100% - 8px) !important;
+  }
+  html.ft-native-skin .ft-settings .ft-item-rail {grid-template-columns:minmax(0,1fr);}
+  html.ft-native-skin .ft-settings .ft-item-rail > button {
+    grid-column:1;grid-row:auto;justify-self:stretch;width:100% !important;
+  }
+  html.ft-native-skin .ft-settings .ft-item-rail .ft-connection-list {
+    display:grid;grid-template-columns:minmax(0,1fr);padding:0 !important;gap:6px;
+    overflow:visible;max-height:none;
+  }
+  html.ft-native-skin .ft-settings .ft-saved-item,
+  html.ft-native-skin .ft-settings .ft-connections button.ft-connection-item {
+    box-sizing:border-box;border:1px solid var(--ft-list-border) !important;
+    border-radius:var(--ft-button-radius);background:var(--jp-layout-color1) !important;
+  }
+  html.ft-native-skin .ft-settings .ft-saved-item > button.ft-connection-item {
+    border:0 !important;background:transparent !important;
+  }
+  html.ft-native-skin .ft-settings :is(.ft-saved-item:has([aria-pressed=true]),.ft-connections button.ft-connection-item[aria-pressed=true]) {
+    border-color:var(--jp-brand-color1) !important;
+    background:color-mix(in srgb,var(--jp-brand-color1) 8%,var(--jp-layout-color1)) !important;
+  }
+  html.ft-native-skin .ft-settings .ft-item-picker > strong {
+    display:block;margin-top:8px;padding-top:14px;border-top:1px solid var(--ft-list-border);
+  }
+  html.ft-native-skin .ft-settings .ft-guidance-preferences .ft-guidance-helper {padding-top:12px;}
+  .ft-settings .ft-rule-toggle {position:relative;display:grid;place-items:center;min-width:44px;min-height:44px;margin:0;cursor:pointer;}
+  .ft-settings .ft-rule-toggle input {position:absolute;opacity:0;}
+  .ft-settings .ft-rule-toggle span {
+    display:flex;align-items:center;box-sizing:border-box;padding:2px;
+    width:30px;height:18px;border-radius:12px;background:var(--jp-ui-font-color2);
+  }
+  .ft-settings .ft-rule-toggle span::after {
+    content:'';width:14px;height:14px;border-radius:50%;background:var(--jp-layout-color1);
+  }
+  .ft-settings .ft-rule-toggle input:checked + span {justify-content:flex-end;background:var(--jp-brand-color1);}
+  .ft-settings .ft-rule-toggle input:focus-visible + span {outline:2px solid var(--jp-brand-color1);outline-offset:2px;}
+  @media(max-width:700px) {
+    html.ft-native-skin .ft-settings .ft-profile-header {overflow:visible;}
+    html.ft-native-skin .ft-settings .ft-connections .ft-new-connection {width:44px !important;}
+    html.ft-native-skin .jp-Dialog-content:has(.ft-settings) > .jp-Dialog-body {padding-inline-end:10px !important;}
+  }
+}
+
+html.ft-native-skin .ft-settings .ft-item-picker > .ft-skill-preset {
+  margin:0;padding:0 10px;border:1px solid var(--jp-border-color2);border-radius:var(--ft-button-radius);
+}
+html.ft-native-skin .ft-settings .ft-skill-preset > summary {
+  box-sizing:border-box;min-height:var(--ft-button-height);align-content:center;margin:0;cursor:pointer;
+}
+.ft-settings .ft-skill-preset[open] > button {margin-block:8px 10px;}

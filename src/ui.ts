@@ -14,7 +14,7 @@ import {fetchModelCatalog,type CatalogModel} from './providers/ModelCatalog';
 import { flowTypeGlyph } from './icons/FlowTypeIcon';
 import type { AskContextScope } from './AskNotebookContext';
 import type { CodeReport } from './CodeCheck';
-import { settingsIcon,addIcon,deleteIcon,closeIcon,shareIcon,offlineBoltIcon,lockIcon,historyIcon,refreshIcon } from '@jupyterlab/ui-components';
+import { settingsIcon,addIcon,deleteIcon,closeIcon,shareIcon,lockIcon,historyIcon,refreshIcon } from '@jupyterlab/ui-components';
 import { Dialog } from '@jupyterlab/apputils';
 import { Widget } from '@lumino/widgets';
 import { makeProvider,DEFAULTS,PRESETS,SessionSecrets,Usage,normalizeSettings,normalizeConnections,availableConnections,connectionIssue,connectionOptions,type ConnectionProfile,type ConnectionOptions,type Settings } from './config';
@@ -62,16 +62,21 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   const selectMenus:SelectMenu[]=[];const syncMenus=()=>{for(const menu of selectMenus)menu.sync();};
   const sections=['Connection','Completion','Privacy','Usage','Guidance'];
   const sectionPicker=element('select');sectionPicker.setAttribute('aria-label','Settings section');
-  sections.forEach((name,i)=>sectionPicker.add(new Option(name,String(i))));
+  const navigation=[0,2,4,3];
+  navigation.forEach(i=>sectionPicker.add(new Option(sections[i],String(i))));
   const sectionNav=element('div','','ft-phone-settings-section');sectionNav.append(sectionPicker);
   const panels=sections.map(label=>{const panel=element('section','','ft-settings-panel');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-label',label);return panel;});
   let refreshScope:(index:number)=>void=()=>{},updateSaveState:()=>void=()=>{};
-  const tabs=tabBar(sections,index=>{panels.forEach((panel,i)=>panel.hidden=i!==index);refreshScope(index);});
+  let connectionPage=0;
+  const connectionTabs=tabBar(['Provider','Completion'],index=>{connectionPage=index;refreshScope(index);});
+  connectionTabs.setAttribute('aria-label','Connection settings');connectionTabs.classList.add('ft-profile-tabs');
+  const profileNavigation=element('div');profileNavigation.append(connectionTabs);
+  const tabs=tabBar(navigation.map(i=>sections[i]),i=>refreshScope(navigation[i]===0?connectionPage:navigation[i]));
   sectionPicker.onchange=()=>tabs.querySelectorAll<HTMLButtonElement>('button')[sectionPicker.selectedIndex].click();
-  const tabIcons=[shareIcon,offlineBoltIcon,lockIcon,historyIcon,settingsIcon];tabs.querySelectorAll('button').forEach((button,index)=>{const icon=tabIcons[index].element({height:'16px',width:'16px'});icon.setAttribute('aria-hidden','true');button.prepend(icon);});
+  const tabIcons=[shareIcon,lockIcon,settingsIcon,historyIcon];tabs.querySelectorAll('button').forEach((button,index)=>{const icon=tabIcons[index].element({height:'16px',width:'16px'});icon.setAttribute('aria-hidden','true');button.prepend(icon);});
   const intro=element('div','','ft-settings-intro'),mark=element('span','','ft-brand-mark'),identityText=element('div');mark.setAttribute('aria-hidden','true');mark.append(flowTypeGlyph(24));identityText.append(element('strong','FlowType Notebook Settings'),element('span','Providers, completion and local privacy','ft-caption'));const closeSettings=element('button','','ft-close');closeSettings.type='button';closeSettings.setAttribute('aria-label','Close settings');closeSettings.append(closeIcon.element({height:'18px',width:'18px'}));closeSettings.addEventListener('click',()=>dialog.reject());intro.append(mark,identityText,closeSettings);
   const workspace=element('div','','ft-settings-workspace'),editor=element('div','','ft-settings-editor'),editorHeading=element('div','','ft-editor-heading'),settingsError=element('p','','ft-settings-error');settingsError.setAttribute('role','alert');settingsError.hidden=true;
-  const publicGuard=element('input');publicGuard.hidden=true;publicGuard.tabIndex=-1;publicGuard.setAttribute('aria-hidden','true');const saveHint=element('p','','ft-save-hint');saveHint.setAttribute('aria-live','polite');saveHint.hidden=true;body.node.append(intro,tabs,sectionNav,workspace);editor.append(editorHeading,saveHint,settingsError,publicGuard,...panels);panels.forEach((panel,i)=>panel.hidden=i!==0);
+  const publicGuard=element('input');publicGuard.hidden=true;publicGuard.tabIndex=-1;publicGuard.setAttribute('aria-hidden','true');const saveHint=element('p','','ft-save-hint');saveHint.setAttribute('aria-live','polite');saveHint.hidden=true;body.node.append(intro,tabs,sectionNav,workspace);const profileHeader=element('div','','ft-profile-header');profileHeader.append(editorHeading,profileNavigation,saveHint,settingsError);editor.append(profileHeader,publicGuard,...panels);panels.forEach((panel,i)=>panel.hidden=i!==0);
   const [connection,completion,privacy,audit,guidance]=panels;
   const guidanceProfile=availableConnections(current).find(profile=>profile.id===(current.activeConnectionId||'legacy'));
   const guidanceForm=guidanceEditor(guidance,current,()=>updateSaveState(),
@@ -91,8 +96,8 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   const nameField=element('div','','ft-connection-name');field(nameField,'Connection name',profileName);editorHeading.append(nameField,removeProfile);
   workspace.append(profileBar,editor);
   const empty=element('section','','ft-empty-connections'),emptyIcon=shareIcon.element({width:'28px',height:'28px'}),emptyAdd=element('button','Add connection','jp-mod-styled jp-mod-accept');emptyIcon.setAttribute('aria-hidden','true');emptyAdd.type='button';emptyAdd.addEventListener('click',()=>addProfile.click());empty.append(emptyIcon,element('h2','Add your first connection'),element('p','Choose a provider, model and API key to use FlowType Notebook.','ft-caption'),emptyAdd);editor.append(empty);
-  const globalHeading=element('div','','ft-global-heading');globalHeading.hidden=true;editorHeading.after(globalHeading);
-  refreshScope=index=>{sectionPicker.value=String(index);syncMenus();currentTab=index;if(index!==4)guidanceForm.cancel();updateSaveState();const global=index>=2;profileBar.hidden=global||!profilesPresent;workspace.classList.toggle('ft-empty-workspace',!global&&!profilesPresent);editorHeading.hidden=global||!profilesPresent;empty.hidden=global||profilesPresent;panels.forEach((panel,i)=>panel.hidden=i!==index||(!global&&!profilesPresent));globalHeading.hidden=!global||index===4;workspace.classList.toggle('ft-global-settings',global);globalHeading.replaceChildren(element('strong',index===2?'Privacy for every connection':index===4?'Guidance':'Usage'),element('p',index===2?'Protection stays the same when you switch providers.':index===4?'Choose a skill in the task composer.':'Reported tokens and requests.','ft-caption'));};
+  const globalHeading=element('div','','ft-global-heading');globalHeading.hidden=true;profileHeader.before(globalHeading);
+  refreshScope=index=>{sectionPicker.value=String(index<2?0:index);profileHeader.hidden=index>=2||!profilesPresent;profileNavigation.hidden=index>=2||!profilesPresent;syncMenus();currentTab=index;if(index!==4)guidanceForm.cancel();updateSaveState();const global=index>=2;profileBar.hidden=global||!profilesPresent;workspace.classList.toggle('ft-empty-workspace',!global&&!profilesPresent);editorHeading.hidden=global||!profilesPresent;empty.hidden=global||profilesPresent;panels.forEach((panel,i)=>panel.hidden=i!==index||(!global&&!profilesPresent));globalHeading.hidden=!global||index===4;workspace.classList.toggle('ft-global-settings',global);globalHeading.replaceChildren(element('strong',index===2?'Privacy for every connection':index===4?'Guidance':'Usage'),element('p',index===2?'Protection stays the same when you switch providers.':index===4?'Choose a skill in the task composer.':'Reported tokens and requests.','ft-caption'));};
   const identity=element('div','','ft-form-grid ft-identity');connection.append(identity);
   const provider=element('select','','jp-mod-styled');
   for(const [id,preset] of Object.entries(PRESETS)){const option=element('option',preset.name);option.value=id;provider.append(option);}
@@ -157,7 +162,7 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   const paintReveal=(visible:boolean)=>{reveal.replaceChildren(eyeIcon(visible));reveal.setAttribute('aria-label',visible?'Hide API key':'Show API key');reveal.setAttribute('aria-pressed',String(visible));reveal.title=visible?'Hide API key':'Show API key';};
   reveal.addEventListener('click',()=>{const show=key.type==='password';key.type=show?'text':'password';paintReveal(show);});
   paintReveal(false);key.replaceWith(secretControl);secretControl.append(key,reveal);
-  identity.append(keyField);const modelCard=element('section','','ft-model-card');modelCard.append(element('h3','Selected model','ft-section-label'),model.closest('label')!,modelActions,providerHint);identity.after(keyActions,connectionState,modelCard,inference,privacyNotice);
+  identity.append(keyField);const modelCard=element('section','','ft-model-fields');modelCard.append(element('h3','Selected model','ft-section-label'),model.closest('label')!,modelActions,providerHint);identity.after(keyActions,connectionState,modelCard,inference,privacyNotice);
   const windowRange=slider(modelCard,'Model context window (tokens)',current.contextWindow,1024,MAX_MODEL_WINDOW,1,'tokens'),capacityHint=element('p','Manual ceiling unless the gateway reports model capacity. Prompt and output share this window. Estimates are approximate.','ft-caption');modelCard.append(capacityHint);
   let capacityIdentity=JSON.stringify([provider.value,base.value,model.value]);
   const describeCapacity=()=>{const reported=catalogModels.find(entry=>entry.id===model.value)?.contextWindow;capacityHint.textContent=reported?`Gateway reports ${reported.toLocaleString()} tokens${Number(windowRange.value)!==Math.min(reported,MAX_MODEL_WINDOW)?' · manual override':''}. Prompt and output share this window.`:'Manual ceiling · gateway capacity unknown. Prompt and output share this window; estimates are approximate.';};
@@ -193,7 +198,7 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   const profileError=(error:unknown)=>{settingsError.textContent=error instanceof Error?error.message:'Could not change connection.';settingsError.hidden=false;profileSelect.value=profileId;};
   profileSelect.addEventListener('change',()=>{try{const id=profileSelect.value;captureProfile();showProfile(id);}catch(error){profileError(error);}});
   profileName.addEventListener('change',()=>{try{captureProfile();paintProfiles();}catch(error){profileError(error);}});
-  addProfile.addEventListener('click',()=>{try{captureProfile();const id='connection-'+Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');profileDrafts.set(id,{profile:{...connectionOptions(DEFAULTS),id,name:'New connection',provider:'openai-compatible',baseURL:'',model:'',headers:{},contextWindow:DEFAULT_MODEL_WINDOW},key:'',remember:false});showProfile(id);tabs.querySelector<HTMLButtonElement>('button')!.click();profileName.focus();profileName.select();}catch(error){profileError(error);}});
+  addProfile.addEventListener('click',()=>{try{captureProfile();const id='connection-'+Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');profileDrafts.set(id,{profile:{...connectionOptions(DEFAULTS),id,name:'New connection',provider:'openai-compatible',baseURL:'',model:'',headers:{},contextWindow:DEFAULT_MODEL_WINDOW},key:'',remember:false});showProfile(id);connectionTabs.querySelector<HTMLButtonElement>('button')!.click();profileName.focus();profileName.select();}catch(error){profileError(error);}});
   removeProfile.addEventListener('click',()=>{if(!profileId)return;const old=profileDrafts.get(profileId)!;removed.push(old.profile);profileDrafts.delete(profileId);if(profileDrafts.size)showProfile(profileDrafts.keys().next().value!);else showEmpty();});
   const generation=element('section','','ft-options-section'),inlineSection=element('section','','ft-options-section'),contextSection=element('section','','ft-options-section');
   generation.append(element('h3','Generation'),element('p','How this connection responds in Ask and suggestions.','ft-caption'),engine.closest('label')!,toggles.get('streaming')!.closest('label')!,reasoning.closest('label')!,inference);
@@ -213,16 +218,52 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   for(const [name,label] of [['piiEnabled','Mask PII before sending']] as const){const input=element('input');input.type='checkbox';input.checked=current[name];privacyToggles.set(name,input);toggleField(privacy,label,input);}
   const regexEditor=privacyRulesEditor(current.piiRules??defaultPiiRules(current));privacy.append(regexEditor.node);
   const words=element('textarea','','jp-mod-styled');words.rows=4;words.spellcheck=false;words.setAttribute('autocomplete','off');words.value=privateTerms?.get().join('\n')??'';words.placeholder='Private names or identifiers, one per line';field(privacy,'Private words · this tab only',words);
-  privacy.append(element('p','Rule-based masking can miss names, addresses and identifiers. Add exact private words (3–200 characters, up to 100). They stay in tab memory, not Jupyter settings. Regex rules cover email, MSISDN/phone, IPs and tokens; detection stays local.','ft-caption'),element('p','Random placeholders replace matching source, prompts, library excerpts and selected outputs before API calls. Exact placeholders are restored locally in suggestions and previews; maps are discarded after each request. Credentials found in context stay redacted. This is pseudonymization, not guaranteed anonymization. API authentication headers are unchanged.','ft-caption'));
+  privacy.append(element('p','Add literal names or identifiers that patterns may miss, one per line. FlowType masks matches before sending and restores their placeholders in replies. These words stay in this tab until it closes (3–200 characters each, up to 100).','ft-caption'),element('p','Random placeholders replace matching source, prompts, library excerpts and selected outputs before API calls. Exact placeholders are restored locally in suggestions and previews; maps are discarded after each request. Credentials found in context stay redacted. This is pseudonymization, not guaranteed anonymization. API authentication headers are unchanged.','ft-caption'));
   const metrics=element('div','','ft-metrics');audit.append(metrics);
   for(const [label,value] of [['Requests',usage.requests],['Input tokens',usage.input],['Output tokens',usage.output],['Reasoning tokens',usage.reasoning]] as const){const metric=element('div','','ft-metric');metric.append(element('strong',value.toLocaleString()),element('span',label));metrics.append(metric);}
   audit.append(element('p',`This session · ${usage.reported} responses reported token usage. Provider billing is authoritative.`,'ft-caption'));
+  const chart=element('figure','','ft-usage-chart');audit.append(chart);
+  function drawActivity(ledger:NonNullable<Usage['ledger']>){
+    const now=Date.now(),days=Array.from({length:14},(_,i)=>new Date(now-(13-i)*86400000).toISOString().slice(0,10));
+    const table=element('table','','ft-usage-map'),header=table.createTHead().insertRow(),body=table.createTBody();
+    const caption=table.createCaption();caption.textContent='Requests · '+days[0]+' – '+days[13]+' (UTC)';
+    const hourLabel=element('th','UTC');hourLabel.scope='col';header.append(hourLabel);
+    for(const day of days){const th=element('th',day.slice(-2));th.scope='col';th.title=day;header.append(th);}
+    const detail=element('div','Select a band to see its request count.','ft-caption');detail.setAttribute('aria-live','polite');
+    let active:HTMLTableCellElement|undefined,dated=0;
+    const hours=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
+    for(let band=0;band<4;band++){
+      const group=hours.slice(band*6,band*6+6),range=group[0]+'–'+group[5];
+      const row=body.insertRow(),label=element('th',range);label.scope='row';row.append(label);
+      days.forEach((day,d)=>{
+        const count=group.reduce((sum,hour)=>sum+(ledger.hourlyRequests.get(day+'T'+hour)??0),0),cell=row.insertCell();dated+=count;
+        cell.dataset.level=String(count===0?0:count<3?1:count<6?2:count<10?3:4);
+        cell.title=day+' '+group[0]+':00–'+group[5]+':59 UTC · '+count+' request'+(count===1?'':'s');
+        cell.setAttribute('aria-label',cell.title);cell.tabIndex=active?-1:0;active??=cell;
+        cell.onmouseenter=()=>{detail.textContent=cell.title;};
+        cell.onfocus=()=>{if(active)active.tabIndex=-1;active=cell;cell.tabIndex=0;detail.textContent=cell.title;};
+        cell.onclick=()=>cell.focus();
+        cell.onkeydown=event=>{
+          const offsets:Record<string,[number,number]>={ArrowLeft:[0,-1],ArrowRight:[0,1],ArrowUp:[-1,0],ArrowDown:[1,0]};
+          const offset=offsets[event.key];if(!offset)return;event.preventDefault();
+          body.rows[band+offset[0]]?.cells[Math.max(1,Math.min(days.length,d+1+offset[1]))]?.focus();
+        };
+      });
+    }
+    const legend=element('div','','ft-usage-legend');
+    for(const [level,text] of ['0','1–2','3–5','6–9','10+'].entries()){
+      const key=element('span',text),swatch=element('i');swatch.dataset.level=String(level);key.prepend(swatch);legend.append(key);
+    }
+    const total=days.reduce((n,day)=>n+(ledger.dailyRequests.get(day)??0),0);
+    chart.replaceChildren(table,legend,detail);
+    if(total>dated)chart.append(element('p',(total-dated).toLocaleString()+' earlier requests in this period have no recorded hour.','ft-caption'));
+  }
   const lifetime=element('div');audit.append(element('h3','Lifetime by connection'),lifetime);
   const loadTotals=async()=>{
     if(!usage.ledger)return;
     lifetime.textContent='Loading usage…';
     try{
-      const totals=await usage.ledger.totals();lifetime.replaceChildren();
+      const totals=await usage.ledger.totals();drawActivity(usage.ledger);lifetime.replaceChildren();
       if(!totals.size)lifetime.textContent='No recorded requests yet.';
       for(const [id,count] of totals){
         const profile=availableConnections(current).find(item=>item.id===id);
@@ -235,7 +276,7 @@ export async function configure(current:Settings,secrets:SessionSecrets,usage:Us
   const usageTab=tabs.querySelectorAll('button')[3];usageTab.addEventListener('click',()=>void loadTotals());
   if(usage.lastError)audit.append(element('p',usage.lastError,'ft-error'));
   for(const select of body.node.querySelectorAll<HTMLSelectElement>('select'))selectMenus.push(new SelectMenu(select));
-  if(initialTab)tabs.querySelectorAll<HTMLButtonElement>('button')[initialTab]?.click();
+  if(initialTab===1)connectionTabs.querySelector<HTMLButtonElement>('button:nth-child(2)')?.click();else if(initialTab)tabs.querySelectorAll<HTMLButtonElement>('button')[navigation.indexOf(initialTab)]?.click();
   const dialog=new Dialog({title:'FlowType Notebook settings',body,focusNodeSelector:initialTab?(matchMedia('(max-width:700px)').matches?'[aria-label="Settings section"]':'.ft-tabs button[aria-selected=true]'):!profilesPresent?'.ft-empty-connections button':['key-needed','rejected'].includes(connectionIssue(current,secrets)??'')?'[aria-label="API key"]':'[aria-label="Provider"]',buttons:[Dialog.cancelButton(),Dialog.okButton({label:'Save'})]});updateSaveState=()=>{let reason='';if(profilesPresent)try{if(!base.value.trim())reason='Enter an API endpoint to continue.';else if(!model.value.trim())reason='Choose or enter a model to continue.';else{const parsed=JSON.parse(headers.value);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).some(name=>/key|token|secret|authorization|cookie/i.test(name)))reason='Use the API key field for credentials; headers must contain public values only.';else validateConfig({id:provider.value,baseURL:base.value.trim(),apiKey:'',model:model.value.trim(),headers:parsed,streaming:false,temperature:0.2});}}catch(error){reason=error instanceof ProviderError?error.message:'Enter valid public headers as JSON.';}const save=dialog.node.querySelector<HTMLButtonElement>('.jp-Dialog-button.jp-mod-accept');publicGuard.setCustomValidity(reason||(!profilesPresent&&currentTab<2&&!removed.length?'Add a connection before saving.':''));if(save){save.disabled=!!body.node.querySelector(':invalid,.jp-mod-error');save.title=publicGuard.validationMessage||'Save settings and use the selected connection';}saveHint.textContent=reason;saveHint.hidden=!reason||currentTab>=2;};for(const input of [provider,base,model,headers]){input.addEventListener('input',updateSaveState);input.addEventListener('change',updateSaveState);}updateSaveState();const result=await dialog.launch().finally(guidanceForm.cancel);for(const menu of selectMenus)menu.dispose();
   cancelCatalog(false);drafts.clear();regexEditor.dispose();modelPicker.dispose();
   if(!result.button.accept)return;

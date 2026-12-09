@@ -42,3 +42,26 @@ it('selects a clear match for a single-request task and skips ambiguous or unrel
   expect(matchingSkill('Explain this code',[quality,plots])).toBeUndefined();
   expect(matchingSkill('Find missing values',[quality,{...plots,instructions:quality.instructions}])).toBeUndefined();
 });
+
+it('seeds editable skills only when skills have never been saved',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const schema=JSON.parse(readFileSync(new URL('../schema/plugin.json',import.meta.url),'utf8'));
+  const initial=normalizeGuidance({}).skills;
+  expect(initial).toEqual(schema.properties.skills.default);
+  expect(initial.length).toBeGreaterThan(0);
+  expect(normalizeGuidance({skills:[]}).skills).toEqual([]);
+  expect(normalizeGuidance({skills:initial.slice(1)}).skills).toEqual(initial.slice(1));
+});
+
+it('counts each request once on its UTC day across sessions and retains undated totals',async()=>{
+  const data:Record<string,unknown>={older:{first:{requests:5,reported:0,input:0,output:0,reasoning:0}}};
+  const exchange=async(patch?:Record<string,unknown>)=>Object.assign(data,patch);
+  const first=new UsageLedger('a',exchange),second=new UsageLedger('b',exchange);
+  const hour=new Date().toISOString().slice(0,13),day=hour.slice(0,10);
+  first.note('first');first.note('first',{inputTokens:3,outputTokens:1});second.note('second');
+  await Promise.all([first.totals(),second.totals()]);
+  const reader=new UsageLedger('c',exchange);
+  expect((await reader.totals()).get('first')?.requests).toBe(6);
+  expect([...reader.dailyRequests]).toEqual([[day,2]]);
+  expect([...reader.hourlyRequests]).toEqual([[hour,2]]);
+});

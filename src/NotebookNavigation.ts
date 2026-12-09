@@ -6,7 +6,7 @@ interface NavigationOptions {panel:HTMLElement;composer:HTMLElement;floatingComp
 export class NotebookNavigation {
  readonly node=document.createElement('div');
  readonly inlineNode=document.createElement('div');
- private first=document.createElement('button');
+ private currentCell=document.createElement('button');
  private inlinePrevious=document.createElement('button');private inlineNext=document.createElement('button');private inlineCount=document.createElement('span');private inlineTitle=document.createElement('span');
  private title=document.createElement('span');private count=document.createElement('span');private previous=document.createElement('button');private next=document.createElement('button');private action=document.createElement('button');private open=document.createElement('button');
  private index=-1;private selectedId='';private navigating=false;private frame=0;private disposed=false;private observer:ResizeObserver;
@@ -20,7 +20,7 @@ export class NotebookNavigation {
   this.node.append(this.title,this.previous,this.count,this.next,this.open,this.action);document.body.append(this.node);
   this.inlineNode.className='ft-notebook-navigation-inline';this.inlineNode.hidden=true;this.inlineNode.setAttribute('role','toolbar');this.inlineNode.setAttribute('aria-label','FlowType Notebook inline cell navigation');
   this.inlinePrevious.type=this.inlineNext.type='button';this.inlinePrevious.append(caretLeftIcon.element({width:'16px',height:'16px'}));this.inlineNext.append(caretRightIcon.element({width:'16px',height:'16px'}));this.inlineCount.className='ft-navigation-count';
-  this.inlinePrevious.addEventListener('click',()=>void this.navigate(-1));this.inlineNext.addEventListener('click',()=>void this.navigate(1));this.first.type='button';this.first.textContent='Review first change';this.first.onclick=()=>{this.index=-1;this.selectedId='';void this.navigate(1);};this.inlineNode.append(this.first,this.inlineTitle,this.inlinePrevious,this.inlineCount,this.inlineNext);options.composer.append(this.inlineNode);
+  this.inlinePrevious.addEventListener('click',()=>void this.navigate(-1));this.inlineNext.addEventListener('click',()=>void this.navigate(1));this.currentCell.type='button';this.currentCell.onclick=()=>void this.navigate(0);this.inlineNode.append(this.currentCell,this.inlineTitle,this.inlinePrevious,this.inlineCount,this.inlineNext);options.composer.append(this.inlineNode);
   window.addEventListener('scroll',this.schedule,true);window.addEventListener('resize',this.schedule);window.visualViewport?.addEventListener('resize',this.schedule);window.visualViewport?.addEventListener('scroll',this.schedule);
   this.observer=new ResizeObserver(this.schedule);this.observer.observe(options.panel);this.observer.observe(options.composer);
   this.schedule();
@@ -35,17 +35,21 @@ export class NotebookNavigation {
   const inlineVisible=composer.width>0&&composer.top>=Math.max(top,panel.top)&&composer.bottom<=Math.min(bottom,panel.bottom);
   this.node.hidden=!!this.options.floatingComposer||!visible||!state.active||inlineVisible;
   const cells=state.cells;
-  this.first.hidden=state.mode!=='Ask'||state.busy||!!this.selectedId;this.inlineNode.hidden=!state.active||!cells.length;this.inlineNode.style.visibility=this.node.hidden?'visible':'hidden';this.inlineNode.setAttribute('aria-hidden',String(!this.node.hidden));this.inlineTitle.textContent=state.mode==='Ask'?'Changes':'Source cells';this.index=cells.findIndex(cell=>cell.id===this.selectedId);
-  const singleChange=state.mode==='Ask'&&cells.length===1;
-  for(const control of [this.inlineTitle,this.inlinePrevious,this.inlineCount,this.inlineNext])control.hidden=singleChange;
-  this.first.textContent=singleChange?'Review change':'Review first change';
-  if(singleChange){
-   const header=cells[0].node.querySelector('.ft-managed-result-head')?.getBoundingClientRect();
-   this.first.hidden=false;
-   this.inlineNode.hidden=!state.active||state.busy||!!header&&header.height>0&&header.top>=Math.max(top,panel.top)&&header.bottom<=Math.min(bottom,panel.bottom);
+  const edit=state.mode==='Ask';
+  this.inlineNode.hidden=!state.active||!cells.length;
+  this.inlineNode.style.visibility=this.node.hidden?'visible':'hidden';
+  this.inlineNode.setAttribute('aria-hidden',String(!this.node.hidden));
+  this.inlineTitle.hidden=edit;this.inlineTitle.textContent='Source cells';
+  this.currentCell.hidden=!edit;this.currentCell.disabled=this.navigating;
+  this.index=cells.findIndex(cell=>cell.id===this.selectedId);
+  if(this.index<0)this.index=cells.findIndex(cell=>{const rect=cell.node.getBoundingClientRect();return cell.node.isConnected&&rect.height>0&&rect.bottom>Math.max(top,panel.top)+50&&rect.top<Math.min(bottom,panel.bottom)-60;});
+  if(edit&&cells.length){
+   this.index=Math.max(0,this.index);
+   this.currentCell.textContent=cells[this.index].label;
+   this.currentCell.title='Review change in '+cells[this.index].label;
+   this.currentCell.setAttribute('aria-label',this.currentCell.title);
   }
-  // Follow what is on screen only until the user explicitly navigates.
-  if(this.index<0)this.index=cells.findIndex(cell=>{const rect=cell.node.getBoundingClientRect();return rect.bottom>Math.max(top,panel.top)+50&&rect.top<Math.min(bottom,panel.bottom)-60;});
+  for(const control of [this.inlinePrevious,this.inlineCount,this.inlineNext])control.hidden=edit&&cells.length===1;
   this.title.textContent=[state.mode,state.busy?(state.status||'Working…'):state.status].filter(Boolean).join(' · ');this.title.title=state.status;
   const count=cells.length?`${this.index<0?'–':this.index+1} / ${cells.length}`:'No changes yet';if(this.count.textContent!==count)this.count.textContent=count;if(this.inlineCount.textContent!==count)this.inlineCount.textContent=count;
   this.previous.setAttribute('aria-label',state.mode==='Ask'?'Previous edited cell':'Previous referenced cell');this.next.setAttribute('aria-label',state.mode==='Ask'?'Next edited cell':'Next referenced cell');

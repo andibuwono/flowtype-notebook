@@ -12,8 +12,21 @@
     "skills": {
       "type": "array",
       "maxItems": 8,
-      "default": [],
-      "title": "User-authored skills",
+      "default": [
+        {
+          "name": "Data quality",
+          "instructions": "Profile the dataset at its intended grain. Produce a compact check table with rule, failing rows, rows checked and failure rate. Separate missing keys from duplicate non-null keys. If a join or cast creates failures, show the first transformation where counts diverge. Propose a check that will fail on recurrence. Ask before dropping or imputing records. For a composite key, check uniqueness of the tuple. Treat blank strings separately from nulls. Report aggregate failures without exposing sensitive sample values. If the grain is undocumented, ask which columns identify one record before declaring duplicates."
+        },
+        {
+          "name": "Exploratory analysis",
+          "instructions": "Start with the decision the analysis should inform. Identify one observation, its units and period. For skewed numeric data report median and quantiles. For grouped rates show group sizes beside the rates. Choose one plot that answers the question, label axes with units and summarize one finding plus one limitation. If outputs are absent, supply the calculation and leave the finding open. Check whether the time range or sampling filter changes who appears in each group. For time trends distinguish missing periods from observed zeroes. If a pooled trend reverses within a segment, show both views before drawing a conclusion."
+        },
+        {
+          "name": "Incremental pipelines",
+          "instructions": "Trace one batch from source through watermark to destination. Identify the business key, event time and write contract. Walk through an on-time row, a late row and a replay. Reuse the existing storage API and propose an idempotent write. Advance the checkpoint only after a successful write. Verify that replay leaves row counts and key totals unchanged. Ask for the tie-breaker if two updates share a timestamp. Use a deterministic fixture with two updates for one key and an event at the watermark boundary. Compare replayed output with a clean load of the same events. Identify how a retry recovers when writing succeeds but saving the watermark fails."
+        }
+      ],
+      "title": "Saved skills",
       "items": {
         "type": "object",
         "additionalProperties": false,

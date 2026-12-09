@@ -136,6 +136,7 @@ export class ManagedAsk implements AskSurface {
   private report?:CodeReport;
   private generation=0;
   private sourceDirty=false;
+  private applyingCell?:{target:Target;source:string};
   private contextPicker!:SelectMenu;
   private chips=el('div','','ft-managed-chips');
   private phoneHeader=el('div','','ft-phone-header');
@@ -251,7 +252,7 @@ export class ManagedAsk implements AskSurface {
     this.closeButton.setAttribute('aria-label','Close FlowType Notebook');
     this.closeButton.append(closeIcon.element({height:'18px',width:'18px'}));
     this.closeButton.addEventListener('click',()=>this.close());
-    this.cancelButton.type='button';this.acceptAllButton.type='button';this.cancelButton.setAttribute('aria-keyshortcuts','Escape');this.cancelButton.title='Discard / close (Esc)';this.acceptAllButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
+    this.cancelButton.type='button';this.acceptAllButton.type='button';this.acceptAllButton.dataset.reviewApply='';this.cancelButton.setAttribute('aria-keyshortcuts','Escape');this.cancelButton.title='Discard / close (Esc)';this.acceptAllButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
     this.cancelButton.addEventListener('click',()=>this.close());this.acceptAllButton.addEventListener('click',()=>{if(this.answer)this.close();else this.acceptAll();});
     const chips=this.chips;
     this.cellScopes.append(this.targetScope);
@@ -636,15 +637,14 @@ Generate only the current stage and propose edits for the editable selected cell
     this.cancelButton.hidden=this.pending.size===0||!!this.answer||waiting;
     this.cancelButton.replaceChildren(document.createTextNode(this.pending.size===1?'Discard':this.pending.size?'Discard all':'Close'),this.shortcutHint(false,true));
     const staged=!!this.task?.stages.length&&this.task.activeStage>=0;
-    this.acceptAllButton.replaceChildren(document.createTextNode(this.phoneLayout&&!this.answer&&this.pending.size===1&&!staged?'Apply':this.answer?'Done':staged?`Apply stage (${this.pending.size})`:this.pending.size===1?'Apply change':`Apply all (${this.pending.size})`),this.shortcutHint(!this.answer,!!this.answer));
+    const onlyCell=this.pending.size===1?this.pending.keys().next().value:undefined;
+    const applyLabel=this.answer?'Done':staged?`Apply stage (${this.pending.size})`:
+      onlyCell!==undefined?`Apply cell ${onlyCell+1}`:`Apply all (${this.pending.size})`;
+    this.acceptAllButton.replaceChildren(document.createTextNode(applyLabel),this.shortcutHint(!this.answer,!!this.answer));
     this.acceptAllButton.setAttribute('aria-keyshortcuts',this.answer?'Escape':'Control+Shift+Enter Meta+Shift+Enter');
-    this.acceptAllButton.title=this.answer?'Close (Esc)':'Apply all (Ctrl/Command+Shift+Enter)';
+    this.acceptAllButton.title=this.answer?'Close (Esc)':`${applyLabel} (Ctrl/Command+Shift+Enter)`;
     this.cancelButton.parentElement?.classList.toggle('ft-managed-tools-idle',this.pending.size===0&&!this.answer);
     this.acceptAllButton.disabled=!this.answer&&(this.busy||this.pending.size===0||blocked||!!this.task?.checkpoint);
-    for(const item of this.pending.values()){
-      const actions=this.resultNodes.get(item.target.index)?.querySelector<HTMLElement>('.ft-managed-result-actions');
-      if(actions)actions.hidden=this.pending.size===1;
-    }
     this.prompt.readOnly=false;this.askTab.disabled=this.explainTab.disabled=false;
     this.contextScope.disabled=this.busy;this.contextPicker.sync();
     this.includeOutputs.disabled=this.busy;this.outputToggle.disabled=this.busy;
@@ -1019,11 +1019,13 @@ Generate only the current stage and propose edits for the editable selected cell
     if(this.busy||this.sourceDirty)return;
     if(!this.warnings.hidden&&!this.acknowledgeWarnings)return;
     const entry=this.pending.get(target.index);if(!entry)return;
+    this.applyingCell=entry;
     try{this.options.apply([{target:entry.target,source:entry.source,edit:entry.edit}]);}
     catch(error){const message=error instanceof Error?error.message:'Could not apply this cell.';this.status.textContent=message;this.contextHint.hidden=true;this.contextHint.textContent=message;return;}
+    finally{this.applyingCell=undefined;}
     if(structuralEdit(entry.edit)){this.close();return;}
     this.pulseCell(target);
-    target.to=target.from+(entry.edit?.source.length??target.selected.length);target.selected=entry.source.slice(target.from,target.to);target.source=entry.source;this.sourceDirty=false;
+    target.to=target.from+(entry.edit?.source.length??target.selected.length);target.selected=entry.source.slice(target.from,target.to);target.source=entry.source;
     this.pending.delete(target.index);this.restoreResult(target);
     if(this.pending.size===0){
       if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){
@@ -1109,8 +1111,7 @@ Generate only the current stage and propose edits for the editable selected cell
     const explain=this.intent==='explain';
     this.targetScope.hidden=explain;
     if(!this.navigation)return;
-    if(explain)this.cellScopes.append(this.navigation.inlineNode);
-    else this.floating?.setNavigation(this.navigation.inlineNode);
+    this.cellScopes.append(this.navigation.inlineNode);
     this.navigation.update();
   }
 
@@ -1128,7 +1129,7 @@ Generate only the current stage and propose edits for the editable selected cell
     this.frameApplied=true;
     const closed=()=>this.dispose();this.options.panel.disposed.connect(closed);this.sourceCleanups.push(()=>this.options.panel.disposed.disconnect(closed));
     const indexes=this.options.targets.map(target=>target.index);
-    for(const target of this.options.targets){const model=this.options.panel.content.widgets[target.index]?.model.sharedModel;if(!model)continue;const changed=()=>{if(model.getSource()===target.source)return;this.sourceDirty=true;if(this.answer||this.pending.size){this.status.textContent=`Source changed in cell ${target.index+1} · regenerate to refresh`;this.updateActions();}};model.changed.connect(changed);this.sourceCleanups.push(()=>model.changed.disconnect(changed));}
+    for(const target of this.options.targets){const model=this.options.panel.content.widgets[target.index]?.model.sharedModel;if(!model)continue;const changed=()=>{const source=model.getSource();if(source===target.source||(this.applyingCell?.target===target&&source===this.applyingCell.source))return;this.sourceDirty=true;if(this.answer||this.pending.size){this.status.textContent=`Source changed in cell ${target.index+1} · regenerate to refresh`;this.updateActions();}};model.changed.connect(changed);this.sourceCleanups.push(()=>model.changed.disconnect(changed));}
     const groups=selectionGroups(indexes);
     for(const group of groups){
       const first=group[0],last=group.at(-1)!;
@@ -1163,9 +1164,7 @@ Generate only the current stage and propose edits for the editable selected cell
     if(this.closing||this.disposed)return;
     this.closing=true;this.generation++;this.abort?.abort();
     const finish=()=>{if(this.disposed)return;this.dispose();if(this.invoker instanceof HTMLElement&&this.invoker.isConnected)this.invoker.focus({preventScroll:true});else this.options.panel.content.activeCell?.node.focus({preventScroll:true});};
-    const card=this.floating?.node;
-    if(!card?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return;}
-    card.inert=true;
-    void card.animate([{opacity:1},{opacity:0}],{duration:90,easing:'ease-in'}).finished.then(finish,finish);
+    if(this.floating)void this.floating.foldClosed().then(finish);
+    else finish();
   }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Review edits in notebooks and shell files with floating actions and navigation between changed cells.
+- Configure provider and completion options together per connection. Manage masking rules from a saved list, toggle built-in rules, and test patterns locally.
+- Add editable data science and pipeline skills from presets, and create or refine guidance with a reviewed AI draft.
+- Explore request activity across the last 14 UTC days in four six-hour bands. Existing lifetime totals are preserved.
+
 ## 0.1.2
 
 Update the editor and Pi dependencies and refresh the release tooling.
