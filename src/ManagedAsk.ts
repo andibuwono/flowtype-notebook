@@ -1,37 +1,42 @@
-import {GuidanceMenu} from './GuidanceMenu';
-import {renderLineReview} from './LineReview';
 import {AskComposer} from './AskComposer';
-import type {Guidance} from './Guidance';
-import { alignToInput } from './CellGeometry';
+import type {AskSurface} from './AskSurface';
 import {activityLabel} from './AskSurface';
-import {structuralEdit,type CellOperationEntry} from './CellOperations';
-import {NotebookNavigation,type NavigationCell} from './NotebookNavigation';
-import {FloatingAsk} from './FloatingAsk';
-import {taskSummary} from './TaskSummary';
-import {compactEdits} from './AskEdits';
-import { caretLeftIcon,closeIcon,copyIcon,ellipsesIcon,historyIcon,lockIcon,settingsIcon } from '@jupyterlab/ui-components';
-import type { IRenderMimeRegistry } from '@jupyterlab/rendermime';
-import {safeMarkdown} from './SafeMarkdown';
-import type { NotebookPanel } from '@jupyterlab/notebook';
-import type { Widget } from '@lumino/widgets';
-import { askIntentInstruction,type AskIntent } from './AskIntent';
+import {partialEditPayload} from './AskEdits';
+import {askIntentInstruction,type AskIntent} from './AskIntent';
 import {explanationInstruction,type AskClarification,type AskPlan,type AskResponse} from './AskSidekick';
-import {applyStage,cancelTask,createAskTask,discardStage,nextStage,planTask,recordUsage,remainingBudget,resolveClarification,stageLabel,stageReady,startStage,waitForClarification,type AskTaskState,type ClarificationAction} from './AskTask';
-import type { CodeReport } from './CodeCheck';
-import { appendCodeLines,type PreviewHighlighter } from './CodePreview';
-import { lineDiff } from './diff';
-import { selectionGroups } from './EditHistory';
-import { editChangesTarget,partialEdits,replacedCell,type CellEdit,type Target } from './notebookEdits';
+import {applyStage,cancelTask,createAskTask,discardStage,nextStage,planTask,recordUsage,remainingBudget,resolveClarification,stageReady,startStage,waitForClarification,type AskTaskState,type ClarificationAction,type StageStatus} from './AskTask';
+import {alignToInput} from './CellGeometry';
+import {structuralEdit,type CellOperationEntry,type NewCell} from './CellOperations';
+import {isCompact} from './Compact';
+import {CellStrip,counts,type StripCell,type StripState} from './CellStrip';
+import {ChangeView,type Change} from './ChangeView';
+import {fileHunk,type CompanionFileReview,type CompanionReviewActions,type FileReview as CompanionFileProposal} from './CompanionFiles';
+import type {CodeReport} from './CodeCheck';
+import type {PreviewHighlighter} from './CodePreview';
+import {askKeyAction} from './completion/AskKeys';
+import {lineDiff} from './diff';
+import {selectionGroups} from './EditHistory';
+import {explanationSources,type ExplanationSource} from './ExplanationSources';
+import {ExplainCarousel,explanationEntries,parseExplainSummaries,summarySentenceForCell} from './ExplainCarousel';
+import {ExplainWorkspace} from './ExplainWorkspace';
+import {FloatingAsk} from './FloatingAsk';
+import type {Guidance} from './Guidance';
+import {PRESETS,type ProviderId} from './providers/presets';
+import {ProviderError} from './providers/types';
+import {GuidanceMenu} from './GuidanceMenu';
+import {button,icon,iconButton,setButton} from './icons/icons';
+import {keycap} from './Keycap';
+import {changeList} from './LineReview';
+import {LiveMarkdown} from './LiveMarkdown';
+import {editChangesTarget,partialEdits,replacedCell,type CellEdit,type Target} from './notebookEdits';
+import {SelectMenu} from './SelectMenu';
 import {StreamPreview} from './StreamPreview';
 import {TaskProgress,elapsedLabel} from './TaskProgress';
-import type { AskSurface } from './AskSurface';
-import { askKeyAction } from './completion/AskKeys';
-import { SelectMenu } from './SelectMenu';
-import { ExplainWorkspace } from './ExplainWorkspace';
-import {explanationSources,type ExplanationSource} from './ExplanationSources';
-import { cellSetLabel } from './UIFormat';
-import { flowTypeGlyph } from './icons/FlowTypeIcon';
-import { keycap } from './Keycap';
+import {taskSummary} from './TaskSummary';
+import {cellSetLabel} from './UIFormat';
+import type {ICodeCellModel} from '@jupyterlab/cells';
+import type {NotebookPanel} from '@jupyterlab/notebook';
+import type {IRenderMimeRegistry} from '@jupyterlab/rendermime';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',className=''):HTMLElementTagNameMap[K]=>{const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node as HTMLElementTagNameMap[K];};
 
@@ -42,82 +47,146 @@ export interface ManagedAskOptions {
   generate:(instruction:string,signal:AbortSignal,update:(raw:string)=>void,surface:AskSurface,direct?:boolean)=>Promise<AskResponse|import("./CompanionFiles").FileReview>;
   validate?:(edits:CellEdit[])=>Promise<CodeReport>;
   highlighter?:PreviewHighlighter;
-  apply:(entries:CellOperationEntry[])=>void;
+  /** `request` is what the person asked for. It names the edit in History. */
+  apply:(entries:CellOperationEntry[],request:string)=>void;
   openSettings:(tab?:'connection'|'privacy')=>Promise<unknown>;
   openHistory:()=>Promise<void>;
+  openFile?:(request:CompanionFileReview)=>Promise<unknown>;
+  focusPanel?:()=>Promise<unknown>|void;
+  includeOutputs?:()=>boolean;
   retry:()=>void;
   connection:()=>string;
   usage:()=>string;
   guidance:()=>Guidance;
   privacy:()=>boolean;
+  connectConnection?:(provider:ProviderId,key:string,model:string)=>Promise<void>;
   onClose?:()=>void;
 }
 
+interface Pending {target:Target;source:string;edit?:CellEdit;added:number;removed:number}
+interface CompanionController {
+  response:CompanionFileProposal;
+  signal:AbortSignal;
+  active:boolean;applying:boolean;error:string;outcome?:'applied'|'discarded';
+  listeners:Set<()=>void>;
+  resolve:(value:boolean)=>void;
+  apply:()=>Promise<boolean>;
+  discard:(index?:number)=>void;
+  back:(index?:number)=>Promise<void>;
+  cancel:()=>void;
+  notify:()=>void;
+}
 interface ModeView {
   progress:ReturnType<TaskProgress['snapshot']>;
-  nodes:Map<number,HTMLElement>;pending:Map<number,{target:Target;source:string;edit?:CellEdit}>;
-  answer?:string;pane?:HTMLElement;renderers:Widget[];report?:CodeReport;ack:boolean;status:string;hint:string;
-  workspace?:ExplainWorkspace;sources?:Map<number,ExplanationSource>;
+  nodes:Map<number,HTMLElement>;pending:Map<number,Pending>;outcomes:Map<string,StripState>;
+  answer?:string;pane?:HTMLElement;live:LiveMarkdown[];report?:CodeReport;ack:boolean;status:string;hint:string;request:string;
+  workspace?:ExplainWorkspace;sources?:Map<number,ExplanationSource>;carousel?:ExplainCarousel;summaries?:Map<number,string>;
 }
-interface ExplanationReturn {offset:number;left:number;anchor?:string;delta:number;answerTop:number;cardTop:number;source:ExplanationSource}
+interface ExplanationReturn {offset:number;left:number;anchor?:string;delta:number;answerTop:number;cardTop:number;source:ExplanationSource;previousActive?:number;previousSelection?:number[]}
 
-const phoneActionLabels:Readonly<Record<string,string>>={
-  'Propose changes':'Suggest edit',
-  'Explain selection':'Explain',
-  'Regenerate stage':'Retry stage',
-  'Refine edit':'Refine'
-};
+const STAGE_WORDS:Readonly<Record<StageStatus,string>>={queued:'',running:'In progress','needs-answer':'Needs an answer',ready:'Ready',applied:'Applied',skipped:'Skipped',failed:'Failed'};
 
-/** Compact Ask/Explain surface attached to the FlowType Notebook-managed cell or selection. */
+/** The Ask and Explain panel attached to the selected cells. */
 export class ManagedAsk implements AskSurface {
   private guidanceMenu=new GuidanceMenu();
   get selectedSkills(){return this.guidanceMenu.selected;}
-  private identity=el('span','','ft-file-mark');
-  private meta=el('div','','ft-managed-meta');
   private composer=new AskComposer();
   readonly prompt=this.composer.prompt;
   readonly purpose=el('select','','ft-managed-purpose');
   readonly contextScope=el('select','','ft-managed-context-select');
   readonly includeOutputs=el('input');
   readonly status=el('span','','ft-managed-status');
-  readonly node=el('section','','ft-managed-bar');
-  private askTab=this.composer.ask;
-  private explainTab=this.composer.explain;
+  readonly node=el('section','','ft ft-panel ft-managed-bar');
   private generateButton=this.composer.generate;
-  private connectionChip=el('button','','ft-managed-chip ft-managed-connection');
-  private connectionDot=el('span','','ft-managed-dot');
-  private connectionLabel=el('span','','ft-managed-connection-label');
-  private contextHint=el('p','','ft-managed-hint');
-  private piiChip=el('button','','ft-managed-chip ft-managed-pii');
-  private tokens=el('span','','ft-managed-chip ft-managed-tokens');
-  private historyButton=el('button','','ft-managed-icon');
-  private settingsButton=el('button','','ft-managed-icon');
-  private closeButton=el('button','','ft-task-close');
-  private cancelButton=el('button','Cancel','ft-managed-cancel');
-  private acceptAllButton=el('button','','ft-managed-accept');
-  private connectionBanner=el('div','','ft-managed-connection-banner');
-  private connectionMessage=el('div');
-  private warnings=el('div','','ft-managed-warnings');
+  private discardButton=button('Discard','quiet',undefined,'ft-managed-cancel');
+  private applyButton=button('Apply','primary',undefined,'ft-managed-accept');
+  private copyButton=button('Copy','quiet','copy','ft-managed-copy');
+  private backToExplanation=button('Back to explanation','','explain','ft-explain-back');
+  private connectionChip=button('','quiet',undefined,'ft-managed-connection');
+  private privacyChip=button('','quiet',undefined,'ft-managed-pii');
+  private outputToggle=button('','quiet',undefined,'ft-managed-outputs');
+  private contextPicker!:SelectMenu;
+  private contextHint='';
+  private connectionBanner=el('div','','ft-block ft-managed-connection-banner');
+  private connectionIcon=el('span','','ft-managed-banner-icon');
+  private connectionMessage=el('div','','ft-managed-connection-copy');
+  private connectButton=button('Add connection','','connection','ft-managed-banner-action');
+  private retryButton=button('Try again','quiet','regenerate','ft-managed-banner-action');
+  private quickConnect=el('section','','ft-block ft-quickconnect');
+  private failure=false;
+  private warnings=el('div','','ft-block ft-managed-warnings');
   private warningList=el('ul','','ft-managed-warning-list');
-  private warningAckLabel=el('label','','ft-managed-warning-ack');
   private warningAck=el('input');
-  private pending=new Map<number,{target:Target;source:string;edit?:CellEdit}>();
+  private errorHint=el('div','','ft-hint');
+  private pending=new Map<number,Pending>();
+  private outcomes=new Map<string,StripState>();
   private resultNodes=new Map<number,HTMLElement>();
-  private renderers:Widget[]=[];
+  private changes=new Map<string,ChangeView>();
+  private written=new Map<string,number>();
+  private writing='';
+  private live:LiveMarkdown[]=[];
+  private answerView?:LiveMarkdown;
   private abort?:AbortController;
   private disposed=false;
   private busy=false;
   private recovery=el('div','','ft-recovery');
+  private staleBox=el('div','','ft-block ft-managed-connection-banner ft-managed-stale');
+  private staleTitle=el('b');
+  private staleText=el('span');
+  private staleRefresh=button('Refresh result','primary','regenerate');
+  private staleFooterRefresh=button('Refresh result','primary','regenerate','ft-stale-footer-refresh');
+  private floatingDiff=el('div','','ft-review-list ft-floating-diff');
   private connectionChanging=false;
   private connectionProblem:ReturnType<typeof import('./config').connectionIssue>;
   private connectionName='this connection';
   private intent:'edit'|'explain'='edit';
   private drafts={edit:'',explain:''};
   private views=new Map<'edit'|'explain',ModeView>();
-  private navigation?:NotebookNavigation;
+  private strip=new CellStrip(id=>void this.goToCell(id));
   private floating?:FloatingAsk;
+  private work=el('div','','ft-work');
+  private reviewBox=el('div','','ft-review-list scrollpane');
+  private companionBox=el('div','','ft-review-list scrollpane ft-companion-review');
+  private companion?:CompanionController;
+  private visitBar=el('div','','ft-visitbar');
+  private visitHead=el('div','','ft-visit-head');
+  private visitActions=el('div','','ft-visit-actions');
+  private visitReturn=iconButton('Return to cell','jump','ft-visit-return');
+  private visitTitle=el('b');
+  private visitMeta=el('span','','ft-meta');
+  private visitDots=el('div','','ft-vdots');
+  private visitNote=el('div','','ft-jumpnote');
+  private visitNav=el('div','','ft-navpair');
+  private visitPrev=iconButton('Previous change','expand');
+  private visitNext=iconButton('Next change','expand');
+  private visitLabel=el('span','','mm');
+  private visitDiscard=button('Discard','quiet');
+  private visitApply=button('Apply','quiet','accept');
+  private backToReview=button('Back to review','primary','ask');
+  private citationBar=el('div','','ft-visitbar ft-citation-bar');
+  private citationDots=el('div','','ft-vdots ft-citation-dots');
+  private citationHead=el('div','','ft-visit-head');
+  private citationActions=el('div','','ft-visit-actions');
+  private citationReturn=iconButton('Return to cell','jump','ft-citation-return');
+  private citationTitle=el('b');
+  private citationMeta=el('span','','ft-meta');
+  private citationNav=el('div','','ft-navpair');
+  private citationPrev=iconButton('Previous citation','expand');
+  private citationNext=iconButton('Next citation','expand');
+  private citationLabel=el('span','','mm');
+  private citationBack=button('Back to explanation','primary','explain');
+  private citationNote=el('div','','ft-jumpnote ft-citation-note');
+  private citeBar=el('div','','ft-citebar');
+  private cited:number[]=[];
+  private citationAt?:{sources:ExplanationSource[];index:number};
+  private visitingIndex?:number;
+  private activeChange=0;
+  private reviewSignature='';
+  private touchStartY?:number;
   private taskCard=el('section','','ft-task-card');
-  private taskTitle=el('strong','','ft-task-title');
+  private homeCell?:HTMLElement;
+  private taskDot=el('span','','ft-dot');
+  private taskTitle=el('span','','ft-task-title');
   private invoker=document.activeElement;
   private proposalLayout=new ResizeObserver(entries=>{
     for(const {target} of entries){
@@ -129,7 +198,6 @@ export class ManagedAsk implements AskSurface {
   });
   private statusObserver=new MutationObserver(()=>this.refreshTaskCard());
   private closing=false;
-  private activityMeta=el('li');
   private lastPhase='';
   private requestFailed=false;
   private requestStopped=false;
@@ -137,59 +205,46 @@ export class ManagedAsk implements AskSurface {
   private generation=0;
   private sourceDirty=false;
   private applyingCell?:{target:Target;source:string};
-  private contextPicker!:SelectMenu;
-  private chips=el('div','','ft-managed-chips');
-  private phoneHeader=el('div','','ft-phone-header');
-  private phoneMode=el('select');
-  private phoneModeMenu!:SelectMenu;
-  private cellScopes=el('div','','ft-cell-scopes');
-  private targetScope=el('span','','ft-managed-scope');
-  private phoneOptionsTitle=el('strong','Options','ft-phone-options-title');
-  private editingResult=false;
-  private phoneActions=el('div','','ft-phone-actions');
-  private toolsRow=el('div','','ft-managed-tools');
-  private phoneLayout?:boolean;
-  private more=el('button','','ft-managed-icon ft-managed-more');
-  private morePanel=el('div','','ft-managed-extra-panel');
+  private applyingAll?:Map<string,string>;
+  private readyLine=el('span','','ft-managed-ready');
   private acknowledgeWarnings=false;
   private answer?:string;
+  private request='';
   private task?:AskTaskState;
   private clarificationHistory:{question:string;answer:string;action:ClarificationAction}[]=[];
-  private planNode=el('section','','ft-managed-plan');
-  private planHeading=el('div','','ft-managed-plan-head');
+  private planNode=el('section','','ft-block ft-managed-plan');
   private planList=el('ol','','ft-managed-stage-list');
-  private planActions=el('div','','ft-managed-plan-actions');
-  private planHint=el('p','','ft-managed-caption ft-managed-plan-hint');
-  private clarificationNode=el('section','','ft-managed-clarification');
+  private planHint=el('p','','ft-meta ft-managed-plan-hint');
+  private planNext=button('Start','primary',undefined,'ft-managed-stage-next');
+  private planStop=button('Stop here','quiet',undefined,'ft-managed-stage-stop');
+  private clarificationNode=el('section','','ft-block ft-managed-clarification');
   private clarificationQuestion=el('p','','ft-managed-clarification-question');
   private clarificationOptions=el('div','','ft-managed-clarification-options');
-  private clarificationInput=el('textarea','','ft-managed-clarification-input');
-  private clarificationActions=el('div','','ft-managed-clarification-actions');
-  private clarificationError=el('p','','ft-managed-caption ft-managed-clarification-error');
-  private frameApplied=false;
+  private clarificationInput=el('input','','ft-input ft-managed-clarification-input');
+  private clarificationError=el('p','','ft-error ft-managed-clarification-error');
+  private clarificationSkip=button('Let FlowType decide','quiet');
+  private clarificationContinue=button('Continue','primary');
+  private launched=false;
   private sourceCleanups:(()=>void)[]=[];
   private explanationLayout?:ExplainWorkspace;
+  private explainCarousel?:ExplainCarousel;
+  private explainSummaries=new Map<number,string>();
   private explanationSources=new Map<number,ExplanationSource>();
   private explanationReturn?:ExplanationReturn;
-  private backToExplanation=el('button','','ft-explain-back ft-managed-small');
   private returning=false;
   private explanationPane?:HTMLElement;
-  private highlightTimer?:number;
-  private cellPulseTimers=new Map<HTMLElement,number>();
-  private outputToggle=el('button','','ft-managed-chip ft-managed-outputs');
+  private rings=new Map<HTMLElement,{timer:number;name:string}>();
   private stream?:StreamPreview;
-  private streamMarkdown?:ReturnType<typeof safeMarkdown>;
-  private streamSources=new Map<string,HTMLPreElement>();
-  private markdownStreams=new Map<string,ReturnType<typeof safeMarkdown>>();
   private elapsed=el('span','','ft-managed-elapsed');
   private activity=el('details','','ft-managed-activity');
   private activityList=el('ol','','ft-managed-activity-list');
+  private activityMeta=el('li');
   private activitySignature='';
   private taskProgress=new TaskProgress(state=>{
-    this.elapsed.hidden=!state.running&&!state.steps.length;
+    this.elapsed.hidden=!state.running;
     this.elapsed.textContent=elapsedLabel(state.elapsed);
     this.activityMeta.textContent=[state.request,this.options.usage()].filter(Boolean).join(' · ');
-    this.activity.hidden=!state.steps.length;
+    this.activity.hidden=!state.steps.length||!state.running;
     const signature=state.steps.join('\n');if(signature!==this.activitySignature){
       const following=this.activityList.scrollHeight-this.activityList.scrollTop-this.activityList.clientHeight<8;
       this.activitySignature=signature;this.activityList.replaceChildren(...state.steps.map(step=>el('li',step)),this.activityMeta);
@@ -199,161 +254,440 @@ export class ManagedAsk implements AskSurface {
   });
 
   constructor(private options:ManagedAskOptions){
-    this.connectionProblem=undefined;
     this.node.setAttribute('role','region');this.node.setAttribute('aria-label','FlowType Notebook Ask');
-    this.purpose.hidden=true;const editOption=el('option','Edit'),explainOption=el('option','Explain');editOption.value='edit';explainOption.value='explain';this.purpose.append(editOption,explainOption);
-    for(const [value,label] of [['off','Selected cells only'],['previous','Previous cells'],['surrounding','Previous + after cells'],['whole','Whole notebook']]){const option=el('option',label);option.value=value;this.contextScope.append(option);}
-    this.contextScope.setAttribute('aria-label','Ask context scope');
-    this.includeOutputs.hidden=true;this.includeOutputs.type='checkbox';this.includeOutputs.setAttribute('aria-label','Include output / error');
+    this.purpose.hidden=true;this.purpose.append(new Option('Edit','edit'),new Option('Explain','explain'));
+    for(const [value,label] of [['off','Selected cells only'],['previous','Selected cell and earlier cells'],['surrounding','Nearby cells'],['whole','Whole notebook']])this.contextScope.add(new Option(label,value));
+    this.contextScope.setAttribute('aria-label','Cells FlowType can read');
+    this.includeOutputs.hidden=true;this.includeOutputs.type='checkbox';this.includeOutputs.setAttribute('aria-label','Include outputs and errors');
     this.warningAck.type='checkbox';
-    this.buildBar();
+    this.build();
     this.statusObserver.observe(this.status,{childList:true,characterData:true,subtree:true});
     this.setExplanationSources(explanationSources(options.targets,undefined,[]));
-    this.setGenerate(false);
     this.setPrivacyStatus(options.privacy());
     this.refreshMeta();
     this.setIntent('edit');
     this.prompt.addEventListener('input',()=>{this.drafts[this.intent]=this.prompt.value;this.updateActions();});
-    this.prompt.addEventListener('keydown',event=>{const action=askKeyAction(event);if(action){event.preventDefault();event.stopPropagation();if(action==='close')this.dismiss();else if(action==='apply')this.acceptAll();else void this.run();}});
-    this.node.addEventListener('keydown',event=>{const action=askKeyAction(event);if(action){event.preventDefault();event.stopPropagation();if(action==='close')this.dismiss();else if(action==='apply')this.acceptAll();else void this.run();}});
-    this.contextScope.addEventListener('change',()=>{this.clearResults();this.dropViews();this.setContextHint('Read-only context · applied on next generation');this.status.textContent='';});
-    this.includeOutputs.addEventListener('change',()=>{const on=this.includeOutputs.checked;this.outputToggle.setAttribute('aria-pressed',String(on));this.outputToggle.title=`Outputs ${on?'included':'excluded'} · include selected cell outputs and errors`;this.more.title=`PII ${this.piiChip.dataset.enabled==='true'?'on':'off'} · Outputs ${on?'included':'excluded'}`;this.clearResults();this.dropViews();this.setContextHint('Read-only context · applied on next generation');});
+    this.node.addEventListener('keydown',this.shortcut);
+    const contextChanged=()=>{this.clearResults();this.dropViews();this.status.textContent='';this.paintOutputs();};
+    this.contextScope.addEventListener('change',contextChanged);this.includeOutputs.addEventListener('change',contextChanged);
     document.addEventListener('keydown',this.escape,true);
   }
-
-  private buildBar():void{
-    this.backToExplanation.type='button';this.backToExplanation.hidden=true;this.backToExplanation.append(caretLeftIcon.element({width:'16px',height:'16px'}),document.createTextNode('Back to explanation'));this.backToExplanation.addEventListener('click',()=>void this.restoreExplanation());
-    this.askTab.addEventListener('click',()=>this.setIntent('edit'));this.explainTab.addEventListener('click',()=>this.setIntent('explain'));
-    this.phoneMode.setAttribute('aria-label','Task mode');
-    this.phoneMode.add(new Option('Ask','edit'));this.phoneMode.add(new Option('Explain','explain'));
-    this.targetScope.textContent=cellSetLabel(this.options.targets.map(t=>t.index));
-    this.phoneHeader.append(this.phoneMode,this.phoneOptionsTitle);
-    this.phoneModeMenu=new SelectMenu(this.phoneMode);
-    this.phoneMode.addEventListener('change',()=>this.setIntent(this.phoneMode.value==='explain'?'explain':'edit'));
-    this.askTab.title='Ask: propose edits to the selected cells';this.explainTab.title='Explain: read-only answer about the selected cells';
-    this.prompt.rows=3;this.prompt.setAttribute('aria-label','Ask FlowType Notebook');this.prompt.placeholder='Describe the change…';
-    const main=this.composer.main;
-    this.refreshGuidance();
-    this.generateButton.type='button';this.generateButton.addEventListener('click',()=>{if(this.busy){this.abort?.abort();return;}
-      if(this.node.dataset.reading==='true'){
-        this.editingResult=true;this.setGenerate(false);this.prompt.focus({preventScroll:true});this.prompt.scrollIntoView({block:'nearest'});return;
-      }
-      void this.run();});
-    this.connectionChip.type='button';this.connectionChip.title='Open FlowType Notebook settings';this.connectionChip.append(this.connectionDot,this.connectionLabel);this.connectionChip.addEventListener('click',()=>void this.openSettings());
-    this.piiChip.type='button';this.piiChip.title='Open FlowType Notebook privacy settings';this.piiChip.addEventListener('click',()=>void this.openSettings('privacy'));
-    const contextLabel=el('label','','ft-managed-chip ft-managed-context');
-    contextLabel.append(el('span','Read context','ft-managed-context-label'),this.contextScope);contextLabel.title='Additional notebook context is read-only';this.contextPicker=new SelectMenu(this.contextScope);
-    this.outputToggle.type='button';this.outputToggle.setAttribute('aria-pressed','false');this.outputToggle.setAttribute('aria-label','Include outputs and errors');this.outputToggle.title='Outputs excluded · include selected cell outputs and errors';
-    this.outputToggle.append(el('span','Outputs','ft-output-label'));
-    this.outputToggle.addEventListener('click',()=>{this.includeOutputs.checked=!this.includeOutputs.checked;this.includeOutputs.dispatchEvent(new Event('change'));});
-    this.historyButton.type=this.settingsButton.type='button';this.historyButton.title='Session edit history';this.historyButton.setAttribute('aria-label','Session edit history');this.historyButton.append(historyIcon.element({height:'15px',width:'15px'}));this.historyButton.addEventListener('click',()=>void this.options.openHistory());
-    this.settingsButton.title='FlowType Notebook settings';this.settingsButton.setAttribute('aria-label','FlowType Notebook settings');this.settingsButton.append(settingsIcon.element({height:'15px',width:'15px'}));this.settingsButton.addEventListener('click',()=>void this.openSettings());
-    this.closeButton.type='button';this.closeButton.title='Close FlowType Notebook';
-    this.closeButton.setAttribute('aria-label','Close FlowType Notebook');
-    this.closeButton.append(closeIcon.element({height:'18px',width:'18px'}));
-    this.closeButton.addEventListener('click',()=>this.close());
-    this.cancelButton.type='button';this.acceptAllButton.type='button';this.acceptAllButton.dataset.reviewApply='';this.cancelButton.setAttribute('aria-keyshortcuts','Escape');this.cancelButton.title='Discard / close (Esc)';this.acceptAllButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
-    this.cancelButton.addEventListener('click',()=>this.close());this.acceptAllButton.addEventListener('click',()=>{if(this.answer)this.close();else this.acceptAll();});
-    const chips=this.chips;
-    this.cellScopes.append(this.targetScope);
-    chips.append(this.connectionChip,contextLabel,this.piiChip,this.outputToggle,this.tokens);
-    this.identity.append(flowTypeGlyph());this.identity.title='FlowType Notebook';
-    const tools=this.toolsRow;
-    tools.append(this.historyButton,this.settingsButton,this.cancelButton,this.acceptAllButton);
-    this.more.type='button';this.more.setAttribute('aria-label','More context options');this.more.setAttribute('aria-expanded','false');this.more.append(ellipsesIcon.element({height:'16px',width:'16px'}));this.more.addEventListener('click',()=>{this.setMore(this.morePanel.hidden);});
-    this.morePanel.hidden=true;this.morePanel.setAttribute('role','group');this.morePanel.setAttribute('aria-label','More context options');chips.append(this.more);
-    const meta=this.meta;meta.append(chips,tools);
-    this.connectionBanner.hidden=true;this.connectionBanner.setAttribute('role','status');
-    const connect=el('button','Add connection','ft-managed-banner-action'),retry=el('button','Retry once','ft-managed-banner-action');
-    connect.type=retry.type='button';connect.addEventListener('click',()=>void this.openSettings());retry.addEventListener('click',()=>{this.options.retry();this.refreshMeta();});
-    this.connectionMessage.append(el('strong','Connect when you’re ready'));
-    this.connectionBanner.append(this.connectionMessage,connect,retry);
-    this.warnings.hidden=true;this.warningAckLabel.append(this.warningAck,document.createTextNode('Apply despite code warnings'));this.warningAck.addEventListener('change',()=>{this.acknowledgeWarnings=this.warningAck.checked;this.updateActions();});
-    this.warnings.append(this.warningList,this.warningAckLabel);
-    this.contextHint.hidden=true;
-    this.elapsed.hidden=true;this.activity.hidden=true;const disclosure=el('summary');disclosure.title='Task activity';disclosure.append(this.taskTitle,this.elapsed);this.activity.append(disclosure,this.activityList);
-    const progress=el('div','','ft-managed-progress');progress.append(this.status);
-    this.taskTitle.setAttribute('role','status');this.taskTitle.setAttribute('aria-live','polite');
-    this.taskCard.append(this.activity,progress,this.recovery);
-    this.planNode.hidden=true;this.planNode.append(this.planHeading,this.planList,this.planHint,this.planActions);
-    this.clarificationNode.hidden=true;this.clarificationInput.rows=2;this.clarificationInput.setAttribute('aria-label','Clarification answer');this.clarificationNode.append(this.clarificationQuestion,this.clarificationOptions,this.clarificationInput,this.clarificationError,this.clarificationActions);
-    this.node.append(this.phoneHeader,this.backToExplanation,this.connectionBanner,this.taskCard,this.planNode,main,this.clarificationNode,meta,this.morePanel,this.contextHint,this.warnings,this.purpose,this.includeOutputs,this.phoneActions);
-    this.arrangeExtras();window.addEventListener('resize',this.arrangeExtras);document.addEventListener('pointerdown',this.outsideMore,true);
-    this.status.setAttribute('role','status');this.status.setAttribute('aria-live','polite');
-  }
-
-  private closeMore():void{this.setMore(false);}
-  private setMore(open:boolean):void{
-    this.morePanel.hidden=!open;this.node.dataset.optionsOpen=String(open&&this.phoneLayout);
-    this.more.setAttribute('aria-expanded',String(open));
-    this.more.setAttribute('aria-label',this.phoneLayout?(open?'Back to task':'Notebook task options'):'Task options');
-    this.more.replaceChildren((open&&this.phoneLayout?caretLeftIcon:ellipsesIcon).element({width:'16px',height:'16px'}));
-
-  }
-  private arrangeExtras=():void=>{
-    const phone=matchMedia('(max-width:700px)').matches;
-    this.more.hidden=!phone;
-    if(this.phoneLayout!==phone){
-      this.phoneLayout=phone;
-      if(phone){
-        this.composer.compact(this.meta);
-        this.phoneHeader.append(this.more,this.closeButton,this.cellScopes);
-        this.phoneHeader.after(this.morePanel);
-        this.morePanel.prepend(this.guidanceMenu.node,this.connectionChip,this.contextScope.closest('label')!);
-        this.more.setAttribute('aria-label','Notebook task options');
-        this.morePanel.append(this.piiChip,this.outputToggle,this.tokens,this.historyButton,this.settingsButton,this.cancelButton);
-        this.phoneActions.append(this.backToExplanation,this.generateButton,this.acceptAllButton);
-      }else{
-        this.phoneHeader.after(this.backToExplanation);
-        this.chips.append(this.connectionChip,this.contextScope.closest('label')!,this.outputToggle,this.piiChip,this.guidanceMenu.node,this.tokens);
-        this.chips.parentElement!.after(this.morePanel);
-        this.more.setAttribute('aria-label','More context options');
-        this.toolsRow.append(this.generateButton,this.cancelButton,this.acceptAllButton);
-        this.composer.desktop(this.meta,this.identity,this.cellScopes,[this.historyButton,this.settingsButton,this.closeButton]);
-      }
-      this.closeMore();this.setGenerate(this.busy);
-    }
+  private shortcut=(event:KeyboardEvent):void=>{
+    const action=askKeyAction(event);if(!action)return;
+    event.preventDefault();event.stopPropagation();
+    if(action==='close')this.dismiss();else if(action==='apply')this.acceptAll();else void this.run();
   };
-  private outsideMore=(event:PointerEvent):void=>{if(event.target instanceof Element&&event.target.closest('.ft-select-options'))return;if(!this.morePanel.hidden&&!this.more.contains(event.target as Node)&&!this.morePanel.contains(event.target as Node))this.closeMore();};
 
+  private build():void{
+    const {composer}=this;
+    composer.ask.addEventListener('click',()=>this.setIntent('edit'));composer.explain.addEventListener('click',()=>this.setIntent('explain'));
+    const count=this.options.targets.length;composer.scope.textContent=count>1?`${count} cells selected`:cellSetLabel(this.options.targets.map(t=>t.index));
+    composer.scope.title=cellSetLabel(this.options.targets.map(t=>t.index));
+    this.prompt.setAttribute('aria-label','Ask FlowType Notebook');
+    this.generateButton.addEventListener('click',()=>{if(this.busy)this.abort?.abort();else void this.run();});
+    composer.close.addEventListener('click',()=>this.close());
+    const history=iconButton('Edit history','history'),settings=iconButton('Settings','settings');
+    history.addEventListener('click',()=>void this.options.openHistory());settings.addEventListener('click',()=>void this.openSettings());
+    composer.setTools([history,settings]);
+    for(const chip of [this.connectionChip,this.privacyChip,this.outputToggle])chip.classList.replace('ft-btn','ft-chip');
+    this.connectionChip.addEventListener('click',()=>void this.openSettings());
+    this.privacyChip.addEventListener('click',()=>void this.openSettings('privacy'));
+    const context=el('label','','ft-chip ft-managed-context');context.append(icon('context'),this.contextScope);this.contextPicker=new SelectMenu(this.contextScope);
+    this.outputToggle.setAttribute('aria-label','Include outputs and errors');
+    this.outputToggle.addEventListener('click',()=>{this.includeOutputs.checked=!this.includeOutputs.checked;this.includeOutputs.dispatchEvent(new Event('change'));});
+    composer.options.prepend(this.connectionChip,context,this.outputToggle,this.privacyChip,this.guidanceMenu.node);
+    this.paintOutputs();
+    this.discardButton.addEventListener('click',()=>this.close());this.applyButton.addEventListener('click',()=>this.acceptAll());
+    this.applyButton.dataset.reviewApply='';this.applyButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
+    this.copyButton.setAttribute('aria-label','Copy');this.copyButton.title='Copy the explanation';this.copyButton.addEventListener('click',()=>void this.copyAnswer());
+    this.backToExplanation.hidden=true;this.backToExplanation.addEventListener('click',()=>void this.restoreExplanation());
+    this.planNext.addEventListener('click',()=>{if(this.task?.phase==='review'&&this.task.activeStage<0)this.startTaskStage(0);else this.nextTaskStage();});
+    this.planStop.addEventListener('click',()=>this.cancelStagedTask());
+    this.clarificationSkip.addEventListener('click',()=>this.submitClarification('skip'));this.clarificationContinue.addEventListener('click',()=>this.submitClarification('continue'));
+    composer.actions.append(this.backToExplanation,this.copyButton,this.discardButton,this.planStop,this.clarificationSkip,this.applyButton,this.staleFooterRefresh,this.planNext,this.clarificationContinue);
+
+    this.connectionBanner.hidden=true;this.connectionBanner.setAttribute('role','status');
+    this.connectButton.addEventListener('click',()=>void this.openSettings());
+    this.retryButton.addEventListener('click',()=>{this.retryButton.disabled=true;this.options.retry();this.refreshMeta();if(!this.busy)void this.run(this.prompt.value.trim()||this.request);});
+    this.connectionBanner.append(this.connectionIcon,this.connectionMessage,this.connectButton,this.retryButton);
+
+    // Guided first connection. Uses the same settings store as Settings, without leaving the task.
+    const qcHead=el('div','','ft-qc-head'),qcBody=el('div','','ft-qc-body'),qcFoot=el('div','','ft-qc-foot');
+    const provider=el('select','','ft-input'),apiKey=el('input','','ft-input'),model=el('input','','ft-input');
+    provider.setAttribute('aria-label','Provider');apiKey.type='password';apiKey.autocomplete='off';apiKey.setAttribute('aria-label','API key');model.autocomplete='off';model.setAttribute('aria-label','Model');
+    for(const [id,preset] of Object.entries(PRESETS) as [ProviderId,{name:string;baseURL:string;model:string}][])if(preset.baseURL)provider.add(new Option(preset.name,id));
+    provider.value='octa';model.value=PRESETS.octa.model;
+    provider.addEventListener('change',()=>{const preset=PRESETS[provider.value as ProviderId];model.value=preset?.model??'';});
+    const providerStep=el('div','','ft-stepline'),providerNum=el('span','1','ft-stepline-n'),providerLabel=el('label');providerLabel.append('Provider',provider);providerStep.append(providerNum,providerLabel);
+    const keyStep=el('div','','ft-stepline'),keyNum=el('span','2','ft-stepline-n'),keyLabel=el('label');keyLabel.append('API key',apiKey);keyStep.append(keyNum,keyLabel);
+    const modelStep=el('div','','ft-stepline'),modelNum=el('span','3','ft-stepline-n'),modelBox=el('div'),modelLabel=el('label'),qcStatus=el('div','','ft-quickconnect-status');qcStatus.setAttribute('role','status');
+    modelLabel.append('Model',model);modelBox.append(modelLabel,qcStatus);modelStep.append(modelNum,modelBox);
+    const qcCancel=button('Cancel','quiet'),qcSave=button('Save and return','primary');
+    qcHead.append(icon('connection'),el('b','Connect FlowType'),el('span','','ft-grow'));
+    qcBody.append(providerStep,keyStep,modelStep);qcFoot.append(qcCancel,el('span','','ft-grow'),qcSave);
+    qcCancel.onclick=()=>{apiKey.value='';qcStatus.textContent='';qcStatus.className='ft-quickconnect-status';};
+    qcSave.onclick=async()=>{
+      if(!this.options.connectConnection)return;
+      const key=apiKey.value.trim(),name=model.value.trim();
+      if(!key){qcStatus.textContent='Enter an API key.';qcStatus.className='ft-quickconnect-status error';apiKey.focus();return;}
+      if(!name){qcStatus.textContent='Enter a model.';qcStatus.className='ft-quickconnect-status error';model.focus();return;}
+      qcSave.disabled=true;qcStatus.textContent='Checking the connection';qcStatus.className='ft-quickconnect-status';
+      try{await this.options.connectConnection(provider.value as ProviderId,key,name);qcStatus.textContent='Connection works';qcStatus.className='ft-quickconnect-status ok';apiKey.value='';this.connectionBanner.hidden=true;this.quickConnect.hidden=true;this.refreshMeta();this.updateActions();}
+      catch(error){qcStatus.textContent=error instanceof Error?error.message:'Could not save this connection.';qcStatus.className='ft-quickconnect-status error';}
+      finally{qcSave.disabled=false;}
+    };
+    this.quickConnect.hidden=true;this.quickConnect.append(qcHead,qcBody,qcFoot);
+
+    const ack=el('label','','ft-choice ft-managed-warning-ack'),problem=el('div'),warningCopy=el('div','','ft-warning-copy');
+    warningCopy.append(el('b','Check this change'),this.warningList);
+    ack.append(this.warningAck,'Apply anyway');problem.append(icon('error'),warningCopy);
+    this.warningAck.addEventListener('change',()=>{this.acknowledgeWarnings=this.warningAck.checked;this.updateActions();});
+    this.warnings.hidden=true;this.warnings.setAttribute('role','group');this.warnings.setAttribute('aria-label','Warnings');this.warnings.append(problem,ack);
+
+    this.elapsed.hidden=true;this.activity.hidden=true;const summary=el('summary');summary.title='Show each step';
+    this.taskTitle.setAttribute('role','status');this.taskTitle.setAttribute('aria-live','polite');
+    summary.append(this.taskDot,this.taskTitle,this.elapsed);this.activity.append(summary,this.activityList);
+    this.status.setAttribute('role','status');this.status.setAttribute('aria-live','polite');
+    const progress=el('div','','ft-managed-progress');this.readyLine.hidden=true;progress.append(this.status,this.readyLine);
+    this.taskCard.append(this.activity,progress,this.recovery);this.work.append(this.strip.node);
+    composer.foot.prepend(this.taskCard);
+
+    this.visitPrev.classList.add('ft-nav-up');
+    this.visitNav.append(this.visitPrev,this.visitLabel,this.visitNext);
+    this.visitPrev.addEventListener('click',()=>this.stepChange(-1));this.visitNext.addEventListener('click',()=>this.stepChange(1));
+    this.visitDots.hidden=true;
+    this.visitBar.hidden=true;this.visitBar.setAttribute('role','region');this.visitBar.setAttribute('aria-label','Viewing change');
+    this.backToReview.addEventListener('click',()=>this.stopVisiting());
+    this.visitDiscard.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(entry)this.cancelCell(entry.target);});
+    this.visitApply.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(!entry)return;if(structuralEdit(entry.edit))this.acceptAll();else this.acceptCell(entry.target);});
+    this.visitReturn.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(entry)void this.showCell(entry.target.id);});
+    this.visitHead.append(this.visitDots,this.visitTitle,this.visitMeta,this.visitNav,el('span','','ft-grow'),this.visitReturn);
+    this.visitActions.append(this.visitDiscard,this.visitApply,this.backToReview);
+    this.visitBar.append(this.visitHead,this.visitActions);
+    this.visitNote.hidden=true;
+    this.citationPrev.classList.add('ft-nav-up');
+    this.citationNav.append(this.citationPrev,this.citationLabel,this.citationNext);
+    this.citationPrev.addEventListener('click',()=>this.stepCitation(-1));this.citationNext.addEventListener('click',()=>this.stepCitation(1));
+    this.citationBack.addEventListener('click',()=>void this.restoreExplanation());
+    this.citationBar.hidden=true;this.citationBar.setAttribute('role','region');this.citationBar.setAttribute('aria-label','Viewing cited cell');
+    this.citationReturn.addEventListener('click',()=>{const visit=this.citationAt;if(!visit)return;const source=visit.sources[visit.index];if(source)void this.showCell(source.id);});
+    this.citationDots.hidden=true;this.citationDots.setAttribute('role','group');this.citationDots.setAttribute('aria-label','Cited cells');
+    this.citationHead.append(this.citationDots,this.citationTitle,this.citationMeta,this.citationNav,el('span','','ft-grow'),this.citationReturn);
+    this.citationActions.append(this.citationBack);
+    this.citationBar.append(this.citationHead,this.citationActions);
+    this.citationNote.hidden=true;
+    this.reviewBox.hidden=true;this.reviewBox.setAttribute('aria-label','Changes to review');
+    this.node.addEventListener('touchstart',this.touchStart,{passive:true});
+    this.node.addEventListener('touchend',this.touchEnd,{passive:true});
+
+    this.planNode.hidden=true;this.planNode.setAttribute('aria-label','Plan');this.planHint.hidden=true;this.planNode.append(this.planList);
+    this.clarificationNode.hidden=true;this.clarificationNode.setAttribute('aria-label','Question');this.clarificationQuestion.tabIndex=-1;
+    this.clarificationInput.setAttribute('aria-label','Another answer');this.clarificationInput.placeholder='Or type another answer';
+    this.clarificationNode.append(this.clarificationQuestion,this.clarificationOptions,this.clarificationInput,this.clarificationError);
+
+    this.staleBox.hidden=true;this.staleBox.setAttribute('role','status');
+    this.staleText.textContent='Ask again to refresh this result before applying.';
+    const staleCopy=el('div');staleCopy.append(this.staleTitle,this.staleText);
+    const refreshStale=()=>{if(this.busy)return;this.sourceDirty=false;this.staleBox.hidden=true;this.updateActions();void this.run(this.prompt.value.trim()||this.request);};
+    this.staleRefresh.addEventListener('click',()=>{if(this.busy)return;if(!this.staleRefresh.disabled)refreshStale();});
+    this.staleFooterRefresh.addEventListener('click',()=>{if(this.busy)return;refreshStale();});
+    this.staleBox.append(icon('error'),staleCopy,this.staleRefresh);
+
+    this.errorHint.hidden=!this.options.targets.some(target=>this.hasError(target));
+    const include=button('Include the error','quiet','outputs');include.addEventListener('click',()=>this.outputToggle.click());
+    this.errorHint.append(el('span',count>1?'A selected cell has an error.':'This cell has an error.'),include);
+
+    this.companionBox.hidden=true;
+    this.node.append(composer.header,this.connectionBanner,this.quickConnect,composer.main,composer.options,this.errorHint,this.work,this.reviewBox,this.companionBox,this.floatingDiff,this.visitBar,this.visitNote,this.citationBar,this.citationNote,this.planNode,this.clarificationNode,this.warnings,this.staleBox,composer.foot,this.purpose,this.includeOutputs);
+  }
+
+  private companionActions(controller:CompanionController,index:number):CompanionReviewActions{
+    return {
+      apply:()=>controller.apply(),
+      discard:()=>controller.discard(index),
+      back:()=>controller.back(index),
+      state:()=>({active:controller.active,applying:controller.applying,error:controller.error,outcome:controller.outcome}),
+      subscribe:listener=>{controller.listeners.add(listener);return ()=>controller.listeners.delete(listener);}
+    };
+  }
+  private syncCompanion():void{
+    const state=this.companion;if(!state)return;
+    for(const control of this.companionBox.querySelectorAll<HTMLButtonElement>('button'))control.disabled=state.applying||!state.active;
+    const status=this.companionBox.querySelector<HTMLElement>('.ft-companion-status');
+    if(status){status.textContent=state.error||(state.applying?'Applying files and cells…':'');status.hidden=!status.textContent;status.classList.toggle('error',!!state.error);}
+  }
+  private async focusCompanionReview(index?:number):Promise<void>{
+    try{await this.options.focusPanel?.();}catch{/* Keep the card usable even if the host cannot switch tabs. */}
+    if(this.disposed||this.closing)return;
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    if(this.disposed||this.closing)return;
+    this.node.scrollIntoView({block:isCompact()?'start':'nearest'});
+    const active=!this.companionBox.hidden;
+    if(active){
+      this.companionBox.scrollIntoView({block:'nearest'});
+      const row=index===undefined?undefined:this.companionBox.querySelector<HTMLElement>(`[data-companion-row="${index}"]`);
+      const control=row?.querySelector<HTMLElement>('button')??this.companionBox.querySelector<HTMLElement>('button');
+      if(control){control.focus({preventScroll:true});return;}
+      this.companionBox.tabIndex=-1;this.companionBox.focus({preventScroll:true});
+    }else this.prompt.focus({preventScroll:true});
+  }
+  private reviewCompanion(response:CompanionFileProposal,signal:AbortSignal):Promise<boolean>{
+    return new Promise(resolve=>{
+      const listeners=new Set<()=>void>();
+      const cancel=()=>state.cancel();
+      const finish=(value:boolean)=>{
+        if(!state.active)return;
+        state.active=false;state.applying=false;state.outcome=value?'applied':'discarded';
+        signal.removeEventListener('abort',cancel);
+        if(this.companion===state)this.companion=undefined;
+        this.companionBox.hidden=true;this.node.removeAttribute('data-companion-review');this.companionBox.replaceChildren();
+        const count=this.options.targets.length;
+        this.composer.scope.textContent=count>1?(isCompact()?`${count} cells`:`${count} cells selected`):cellSetLabel(this.options.targets.map(t=>t.index));this.composer.scope.title=cellSetLabel(this.options.targets.map(t=>t.index));
+        state.notify();
+        state.resolve(value);
+      };
+      const state:CompanionController={
+        response,signal,active:true,applying:false,error:'',listeners,resolve,
+        notify:()=>{this.syncCompanion();for(const listener of [...listeners])listener();},
+        apply:async()=>{
+          if(!state.active||state.applying)return false;
+          state.applying=true;state.error='';this.status.textContent='Applying files and cells';state.notify();
+          try{
+            const ok=await response.review(signal);
+            if(!state.active)return ok;
+            this.status.textContent=ok?'Applied.':'Discarded.';
+            finish(ok);
+            if(ok)void this.options.focusPanel?.();
+            return ok;
+          }catch(error){
+            if(!state.active)throw error;
+            const message=error instanceof Error?error.message:'Could not apply the files and cells.';
+            state.applying=false;state.error=message;this.status.textContent=message;state.notify();
+            throw error;
+          }
+        },
+        discard:(index?:number)=>{if(!state.active)return;finish(false);void this.focusCompanionReview(index);},
+        back:(index?:number)=>this.focusCompanionReview(index),
+        cancel:()=>finish(false)
+      };
+      state.resolve=resolve;
+      this.companion=state;signal.addEventListener('abort',cancel,{once:true});
+      this.node.dataset.companionReview='true';this.companionBox.hidden=false;
+      this.composer.scope.textContent=`${response.rows.length} ${response.rows.length===1?'change':'changes'}`;this.composer.scope.title='Changes in this task';
+      const compact=isCompact(),notebookName=this.options.panel.context.path.split('/').pop()||'notebook';
+      const lineWords=(value:number,unit:string)=>`${value} ${unit}${value===1?'':'s'}`;
+      const countText=(hunk:ReturnType<typeof fileHunk>)=>[hunk.added?`+${lineWords(hunk.added,'line')}`:'',hunk.removed?`−${lineWords(hunk.removed,'line')}`:''].filter(Boolean).join(' ');
+      const rowHunks=response.rows.map(row=>fileHunk(row)),openers:(()=>void)[]=[];
+      const rows=response.rows.map((row,index)=>{
+        const hunk=rowHunks[index],box=el('div','','comprow'),txt=el('div','','txt');
+        const delta=[hunk.added?`+${hunk.added}`:'',hunk.removed?`−${hunk.removed}`:''].filter(Boolean).join(' ');
+        let title:string,summary:string;
+        if(row.path){
+          const base=row.path.split('/').pop()||row.path,kind=row.label.startsWith('New file')?'New file':'Change';
+          title=compact?base:`${kind} · ${base}`;
+          summary=compact?(row.label.startsWith('New file')?`New file · ${delta}`:delta):countText(hunk);
+        }else{
+          title=compact?`${row.label} · ${notebookName}`:`Change · ${row.label} in ${notebookName}`;
+          summary=delta;
+        }
+        txt.append(el('b',title),el('span',summary,'ft-meta'));
+        const open=button(row.path?(compact?'Open':'Open file'):'Go to cell','quiet','jump');
+        open.dataset.companionRow=String(index);
+        const openAction=()=>{
+          if(row.path&&this.options.openFile){
+            const request:CompanionFileReview={path:row.path,row,rows:response.rows,hunk,index,warnings:response.warnings,actions:this.companionActions(state,index)};
+            void Promise.resolve(this.options.openFile(request)).catch(error=>{if(state.active)this.status.textContent=error instanceof Error?error.message:'Could not open the file.';});
+          }else if(row.cellId)void this.showCell(row.cellId);
+        };
+        openers[index]=openAction;open.onclick=openAction;
+        box.append(txt,open);return box;
+      });
+      const actions=el('div','','ft-companion-actions'),discard=button('Discard all','quiet'),apply=button('Apply all','primary','accept');
+      if(!compact)apply.append(keycap(this.mac?'cmd-shift-enter':'ctrl-shift-enter'));
+      discard.dataset.companionAction='discard';apply.dataset.companionAction='apply';
+      discard.onclick=()=>state.discard();apply.onclick=()=>{void state.apply().catch(()=>{});};
+      const warnings=response.warnings.length?(()=>{const box=el('div','','ft-managed-warnings');box.append(icon('error'),el('span',response.warnings.join(' · ')));return box;})():null;
+      const statusLine=el('div','','ft-companion-status');statusLine.hidden=true;statusLine.setAttribute('role','status');statusLine.setAttribute('aria-live','polite');
+      actions.append(el('span','','ft-grow'),discard,apply);
+      this.companionBox.replaceChildren(...rows,...(warnings?[warnings]:[]),statusLine,actions);
+    });
+  }
+  private syncInlineReview(list:boolean,visiting:boolean):void{
+    if(this.intent!=='edit')return;
+    for(const [index,node] of this.resultNodes){
+      const show=!list||(visiting&&index===this.visitingIndex);
+      node.toggleAttribute('data-review-hidden',!show);
+      node.toggleAttribute('data-visit-hidden-actions',visiting&&index===this.visitingIndex);
+    }
+  }
+  private reviewEntries():Pending[]{
+    return [...this.pending.values()].sort((a,b)=>a.target.index-b.target.index);
+  }
+  private touchStart=(event:TouchEvent):void=>{
+    if(this.visitingIndex===undefined||!this.visitBar.isConnected)return;
+    const target=event.target as HTMLElement|null;
+    if(target?.closest('textarea,input,select,.ft-select-options'))return;
+    this.touchStartY=event.touches[0]?.clientY;
+  };
+  private touchEnd=(event:TouchEvent):void=>{
+    if(this.touchStartY===undefined)return;
+    const end=event.changedTouches[0],start=this.touchStartY;this.touchStartY=undefined;
+    if(!end||!this.visitBar.isConnected)return;
+    const dy=end.clientY-start,dx=end.clientX-(end.clientX-dy);
+    if(Math.abs(dy)<48||Math.abs(dy)<Math.abs(dx))return;
+    this.stepChange(dy<0?1:-1);
+  };
+  private changeLabel(entry:Pending):string{
+    const name=`Cell ${entry.target.index+1}`,structural=structuralEdit(entry.edit);
+    if(entry.edit?.delete)return `Delete ${name}`;
+    if(structural)return `New cell after ${name}`;
+    return name;
+  }
+
+  private renderReview():void{
+    const entries=this.reviewEntries(),list=entries.length>1||entries.some(entry=>structuralEdit(entry.edit));
+    this.activeChange=Math.max(0,Math.min(this.activeChange,Math.max(0,entries.length-1)));
+    const visiting=this.visitingIndex!==undefined&&this.pending.has(this.visitingIndex);
+    if(!visiting)this.node.removeAttribute('data-change-visiting');else this.node.dataset.changeVisiting='true';
+    this.visitBar.hidden=!visiting;this.visitNote.hidden=!visiting;
+    this.reviewBox.hidden=!list||visiting;
+    this.syncInlineReview(list,visiting);
+    const signature=JSON.stringify([entries.map(entry=>[entry.target.index,entry.source.length,entry.edit?.delete,entry.added,entry.removed]),this.activeChange,this.busy,this.sourceDirty,!this.warnings.hidden&&!this.acknowledgeWarnings]);
+    if(visiting){
+      this.floatingDiff.replaceChildren();
+      const entry=this.pending.get(this.visitingIndex!)!,position=entries.indexOf(entry)+1,structural=structuralEdit(entry.edit);
+      const delta=[entry.added?`+${entry.added}`:'',entry.removed?`−${entry.removed}`:''].filter(Boolean).join(' ');
+      this.visitTitle.textContent=entry.edit?.delete||structural?`${entry.edit?.delete?'Cell':'New cell'} ${entry.edit?.delete?entry.target.index+1:''}`.trim():`Cell ${entry.target.index+1}`;
+      if(structural&&!entry.edit?.delete&&(entry.edit?.insertAfter?.length||entry.edit?.insertBefore?.length))this.visitTitle.textContent=`New cell after Cell ${entry.target.index+1}`;
+      this.visitMeta.textContent=isCompact()
+        ?`Change ${position} of ${entries.length}`
+        :(entry.edit?.delete?'Delete · outputs included':structural?`${entry.edit?.insertAfter?.length||entry.edit?.insertBefore?.length?'Insert':'New'} code`:`Change ${position} of ${entries.length}`);
+      this.visitLabel.textContent=`${position} of ${entries.length}`;this.visitLabel.hidden=!structural;
+      this.visitDiscard.hidden=false;this.visitApply.hidden=false;
+      setButton(this.visitDiscard,structural&&!isCompact()&&!entry.edit?.delete?'Discard insertion':'Discard');
+      this.visitDiscard.disabled=this.busy;
+      setButton(this.visitApply,entry.edit?.delete?'Apply deletion':structural?'Apply insertion':`Apply Cell ${entry.target.index+1}`,'accept');
+      this.visitApply.disabled=this.busy||this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;
+      this.visitDots.hidden=entries.length<2;
+      this.visitDots.replaceChildren(...entries.map((item,index)=>{const control=el('button');control.type='button';control.className='ft-cdot';control.setAttribute('aria-label',`Show change for Cell ${item.target.index+1}`);control.setAttribute('aria-current',String(item.target.index===this.visitingIndex));const dot=el('i');if(item.target.index===this.visitingIndex)dot.className='on';control.append(dot);control.addEventListener('click',()=>{if(item.target.index!==this.visitingIndex)this.showChangeVisit(item.target.index);});return control;}));
+      this.visitDots.setAttribute('role','group');this.visitDots.setAttribute('aria-label',`Change ${position} of ${entries.length}`);
+      const note=this.request?`Requested: ${this.request}`:'Review the change before applying.';
+      this.visitNote.replaceChildren(icon('jump'),el('span',note));
+      this.reviewSignature='';return;
+    }
+    if(signature===this.reviewSignature){this.renderFloatingDiff(list);return;}this.reviewSignature=signature;
+    if(!list){this.reviewBox.replaceChildren();this.renderFloatingDiff(false);return;}
+    const cards=entries.map((entry,index)=>{
+      const card=el('div','','change');if(index===this.activeChange)card.dataset.active='true';
+      const head=el('div','','chead'),go=button('Go to cell','quiet','jump'),discard=button('Discard','quiet'),apply=button('Apply','quiet','accept'),structural=structuralEdit(entry.edit);
+      head.append(el('b',this.changeLabel(entry)));
+      if(structural)head.append(counts(entry.added,entry.removed));
+      head.append(el('span','','ft-grow'),go);
+      if(structural)head.append(el('span',entry.edit?.delete?'Applies with the other structural changes':'Applies together','ft-meta'));
+      else head.append(discard,apply);
+      go.onclick=()=>this.showChangeVisit(entry.target.index);
+      if(!structural){discard.onclick=()=>this.cancelCell(entry.target);apply.onclick=()=>this.acceptCell(entry.target);discard.disabled=this.busy;apply.disabled=this.busy||this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;}
+      let lines=entry.edit?.delete?entry.target.source.split('\n').map(text=>({kind:'remove' as const,text})):lineDiff(entry.target.source,entry.source);
+      const cut=lines.length>160;if(cut)lines=lines.slice(0,160);
+      const body=changeList(lines);
+      card.append(head,body);if(cut)card.append(el('div','More lines are shown in the cell.','ft-meta'));
+      card.addEventListener('click',event=>{if((event.target as HTMLElement).closest('button'))return;this.activeChange=index;this.scrollActiveReview();});
+      return card;
+    });
+    this.reviewBox.replaceChildren(...cards);
+    this.renderFloatingDiff(true);
+  }
+  private renderFloatingDiff(list:boolean):void{
+    if(list){this.floatingDiff.replaceChildren();return;}
+    const entries=this.reviewEntries();
+    if(entries.length!==1||structuralEdit(entries[0].edit)){this.floatingDiff.replaceChildren();return;}
+    const entry=entries[0],card=el('div','','change');card.dataset.active='true';
+    let lines=lineDiff(entry.target.source,entry.source);const cut=lines.length>160;if(cut)lines=lines.slice(0,160);
+    card.append(changeList(lines));if(cut)card.append(el('div','More lines are shown in the cell.','ft-meta'));
+    this.floatingDiff.replaceChildren(card);
+  }
+  private scrollActiveReview():void{
+    const cards=this.reviewBox.querySelectorAll<HTMLElement>('.change');
+    for(const [index,card] of [...cards].entries())if(index===this.activeChange)card.dataset.active='true';else delete card.dataset.active;
+    cards[this.activeChange]?.scrollIntoView({block:'nearest'});
+    this.renderReviewNav();
+  }
+  private renderReviewNav():void{
+    const entries=this.reviewEntries(),position=Math.min(this.activeChange+1,entries.length);
+    this.visitLabel.textContent=`${position} of ${entries.length}`;
+  }
+  private showChangeVisit(index:number):void{
+    const entries=this.reviewEntries(),at=entries.findIndex(entry=>entry.target.index===index);if(at<0)return;
+    this.visitingIndex=index;this.activeChange=at;this.reviewSignature='';this.renderReview();
+    const entry=entries[at];void this.showCell(entry.target.id);
+  }
+  private stopVisiting():void{
+    if(this.visitingIndex===undefined)return;
+    this.visitingIndex=undefined;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');this.renderReview();this.updateActions();
+  }
+  private stepChange(direction:-1|1):void{
+    const entries=this.reviewEntries();if(!entries.length)return;
+    if(this.visitingIndex!==undefined){
+      const at=entries.findIndex(entry=>entry.target.index===this.visitingIndex),next=(at+direction+entries.length)%entries.length;
+      this.showChangeVisit(entries[next].target.index);return;
+    }
+    this.activeChange=(this.activeChange+direction+entries.length)%entries.length;this.scrollActiveReview();
+  }
+
+  private hasError(target:Target):boolean{
+    const model=this.options.panel.content.widgets[target.index]?.model;if(model?.type!=='code')return false;
+    const {outputs}=model as ICodeCellModel;for(let index=0;index<outputs.length;index++)if(outputs.get(index).type==='error')return true;
+    return false;
+  }
+  private paintOutputs():void{
+    const on=this.includeOutputs.checked;setButton(this.outputToggle,on?'Outputs on':'Outputs off','outputs');
+    this.outputToggle.setAttribute('aria-pressed',String(on));this.outputToggle.title=on?'Outputs and errors of the selected cells are sent':'Outputs and errors are not sent';
+    this.refreshErrorHint();
+  }
+  /** Current errors only; once the cell succeeds again the hint goes away until a new error appears. */
+  private refreshErrorHint():void{
+    this.errorHint.hidden=this.includeOutputs.checked||!this.options.targets.some(target=>this.hasError(target));
+  }
+
+  /** Ask starts with the request. Explain starts with the answer, then the follow-up. */
   private setIntent(value:'edit'|'explain'):void{
-    if(this.frameApplied&&value===this.intent)return;
+    if(this.launched&&value===this.intent)return;
     this.drafts[this.intent]=this.prompt.value;
-    this.closeMore();this.abort?.abort();this.stopStreaming();this.abort=undefined;this.generation++;this.busy=false;
-    this.editingResult=false;this.stashView();this.taskProgress.clear();this.intent=value;this.purpose.value=value;this.phoneMode.value=value;this.phoneModeMenu.sync();
+    this.composer.setOptions(false);this.abort?.abort();this.stopStreaming();this.abort=undefined;this.generation++;this.busy=false;
+    this.stashView();this.taskProgress.clear();this.intent=value;this.purpose.value=value;
     this.recovery.replaceChildren();this.requestFailed=false;this.requestStopped=false;this.lastPhase='';
     this.prompt.value=this.drafts[value];
-    this.targetScope.textContent=cellSetLabel(this.options.targets.map(t=>t.index));
-    this.prompt.placeholder=value==='explain'?'Ask a question or refine the explanation…':'Describe the change…';
-    this.composer.select(value);
-    this.placeCellNavigation();
+    this.composer.select(value);this.node.dataset.mode=value;
+    if(value==='edit')this.connectionBanner.after(this.composer.main);else this.planNode.before(this.composer.main);
+    this.composer.main.after(this.composer.options);
+    this.visitingIndex=undefined;this.activeChange=0;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');
     this.syncTaskVisibility();
-    this.backToExplanation.hidden=value!=='explain'||!this.explanationReturn;
+    this.setVisiting(value==='explain'&&!!this.explanationReturn);
     this.status.textContent='';const view=this.views.get(value);this.views.delete(value);if(view)this.restoreView(view);
     this.updateActions();
   }
 
   private stashView():void{
-    if(this.resultNodes.size)this.views.set(this.intent,{progress:this.taskProgress.snapshot(),nodes:new Map(this.resultNodes),pending:new Map(this.pending),answer:this.answer,pane:this.explanationPane,renderers:this.renderers,report:this.report,ack:this.acknowledgeWarnings,hint:this.contextHint.textContent??'',status:this.status.textContent==='Generating…'?'':this.status.textContent??'',workspace:this.explanationLayout,sources:new Map(this.explanationSources)});
+    if(this.resultNodes.size)this.views.set(this.intent,{progress:this.taskProgress.snapshot(),nodes:new Map(this.resultNodes),pending:new Map(this.pending),outcomes:new Map(this.outcomes),answer:this.answer,pane:this.explanationPane,live:this.live,report:this.report,ack:this.acknowledgeWarnings,hint:this.contextHint,status:this.status.textContent??'',request:this.request,workspace:this.explanationLayout,sources:new Map(this.explanationSources),carousel:this.explainCarousel,summaries:new Map(this.explainSummaries)});
     const workspace=this.explanationLayout;workspace?.detach();this.explanationLayout=undefined;this.explanationPane=undefined;
-    if(workspace)this.resultNodes.clear();else for(const index of [...this.resultNodes.keys()]){const target=this.options.targets.find(t=>t.index===index);if(target)this.restoreResult(target);}
-    this.pending.clear();this.answer=undefined;this.renderers=[];this.report=undefined;this.warnings.hidden=true;
+    if(workspace)this.resultNodes.clear();else for(const index of [...this.resultNodes.keys()])this.removeResult(index);
+    this.pending.clear();this.outcomes.clear();this.answer=undefined;this.live=[];this.report=undefined;this.warnings.hidden=true;
   }
   private restoreView(view:ModeView):void{
-    this.taskProgress.restore(view.progress);this.pending=new Map(view.pending);this.answer=view.answer;this.renderers=view.renderers;
+    this.taskProgress.restore(view.progress);this.pending=new Map(view.pending);this.outcomes=new Map(view.outcomes);this.answer=view.answer;this.live=view.live;this.request=view.request;
     if(view.sources)this.explanationSources=view.sources;
+    this.explainCarousel=view.carousel;this.explainSummaries=new Map(view.summaries??[]);
     this.explanationLayout=view.workspace;
     if(view.pane){this.attachExplanation(view.pane);}else for(const [index,node] of view.nodes){const target=this.options.targets.find(t=>t.index===index);if(target)this.mountResult(target,node);}
     this.setWarnings(view.report);this.acknowledgeWarnings=view.ack;this.warningAck.checked=view.ack;
-    this.setContextHint(view.hint);this.status.textContent=this.sourceDirty?'Source changed · regenerate to refresh this result':view.status;
+    this.setContextHint(view.hint);this.status.textContent=this.sourceDirty?'The code changed. Ask again to refresh this result.':view.status;
   }
-  private dropViews():void{for(const view of this.views.values()){view.workspace?.dispose();for(const renderer of view.renderers)renderer.dispose();for(const node of view.nodes.values())node.remove();}this.views.clear();}
+  private dropViews():void{for(const view of this.views.values()){view.workspace?.dispose();for(const live of view.live)live.dispose();for(const node of view.nodes.values())node.remove();}this.views.clear();}
   private attachExplanation(node:HTMLElement):void{
-    const last=Math.max(...this.options.targets.map(t=>t.index));
     this.explanationPane=node;
     this.explanationLayout??=new ExplainWorkspace(node);
-    this.explanationLayout.attach(this.taskCard);
-    this.resultNodes.set(last,node);
+    this.explanationLayout.attach(this.work);
+    this.resultNodes.set(Math.max(...this.options.targets.map(t=>t.index)),node);
   }
 
   setExplanationSources(sources:readonly ExplanationSource[],append=false):void{
@@ -363,89 +697,115 @@ export class ManagedAsk implements AskSurface {
 
   get isClosing():boolean{return this.closing;}
   get currentIntent():AskIntent{return this.intent;}
-  setProgress(phase:string):void{if(this.disposed)return;this.lastPhase=phase;if(this.status.textContent!==phase)this.status.textContent=phase;this.taskProgress.record(phase);this.refreshTaskCard();this.navigation?.update();}
-
+  setProgress(phase:string):void{if(this.disposed)return;this.lastPhase=phase;if(this.status.textContent!==phase)this.status.textContent=phase;this.taskProgress.record(phase);this.refreshTaskCard();}
   private refreshTaskCard():void{
     if(this.disposed)return;
-    const summary=taskSummary({busy:this.busy,waiting:this.intent==='edit'&&!!this.task?.checkpoint,changes:this.pending.size,answer:!!this.answer,stages:this.intent==='edit'?this.task?.stages.length??0:0,appliedStages:this.task?.stages.filter(stage=>stage.status==='applied').length??0,phase:this.status.textContent||this.lastPhase,failed:this.requestFailed,stopped:this.requestStopped});
-    const structural=summary.state==='review'&&[...this.pending.values()].some(item=>structuralEdit(item.edit));
-    const entries=structural?[...this.pending.values()]:[];
-    const operations=structural?[
-      [entries.filter(item=>item.edit&&!item.edit.delete&&item.source!==item.target.source).length,'edited'],
-      [entries.reduce((count,item)=>count+(item.edit?.insertBefore?.length??0)+(item.edit?.insertAfter?.length??0),0),'new'],
-      [entries.filter(item=>item.edit?.delete).length,'deleted']
-    ].filter(([count])=>count).map(([count,action])=>`${count} ${action}`).join(' · '):'';
-    const label=operations||summary.label.replace(/^Request [0-9]+\/[0-9]+ · /,'');
-    if(this.taskTitle.textContent!==label)this.taskTitle.textContent=label;
-    this.taskCard.dataset.state=summary.state;
-    this.taskCard.hidden=this.activity.hidden&&!this.status.textContent&&!this.recovery.childElementCount;
-    this.status.hidden=!this.status.textContent||this.status.textContent===summary.label&&!this.sourceDirty;
-    this.activity.title=summary.label;
-    this.floating?.update(this.intent==='explain'?'Explain':'Ask',summary.label);
+    const status=this.status.textContent??'';
+    const summary=taskSummary({busy:this.busy,waiting:this.intent==='edit'&&!!this.task?.checkpoint,changes:this.pending.size,answer:!!this.answer,stages:this.intent==='edit'?this.task?.stages.length??0:0,appliedStages:this.task?.stages.filter(stage=>stage.status==='applied').length??0,phase:status||this.lastPhase,failed:this.requestFailed,stopped:this.requestStopped});
+    const operations=summary.state==='review'?this.operations():0;
+    const baseLabel=operations?`${operations} ${operations===1?'change':'changes'}, applied together`:summary.label.replace(/^Request [0-9]+\/[0-9]+ · /,'');
+    const warningCount=this.warnings.hidden?0:this.warningList.children.length;
+    const idle=!this.busy&&!this.pending.size&&!this.answer&&!this.requestFailed&&!this.requestStopped&&!this.sourceDirty&&this.intent==='edit'&&!status&&!this.recovery.childElementCount&&!warningCount&&!this.closing;
+    const finalLabel=warningCount?`${baseLabel} · ${warningCount} warning${warningCount===1?'':'s'} to review`:baseLabel;
+    if(this.taskTitle.textContent!==finalLabel)this.taskTitle.textContent=finalLabel;
+    this.readyLine.textContent='';this.readyLine.hidden=true;
+    this.taskCard.dataset.state=idle?'ready':summary.state;
+    this.taskDot.className='ft-dot'+(summary.state==='working'?' busy':['review','ready'].includes(summary.state)?' ok':'');
+    this.taskDot.hidden=!['working','review','ready'].includes(summary.state);
+    this.status.hidden=!status||status===summary.label&&!this.sourceDirty&&!this.activity.hidden;
+    this.taskCard.hidden=this.activity.hidden&&this.status.hidden&&!this.recovery.childElementCount;
+    this.floating?.update();
+  }
+  private ensureReviewVisible():void{
+    requestAnimationFrame(()=>{
+      if(this.disposed||this.node.dataset.placement!=='inline')return;
+      const foot=this.composer.foot.getBoundingClientRect(),panel=this.options.panel.node.getBoundingClientRect();
+      if(foot.bottom>panel.bottom-8)this.composer.foot.scrollIntoView({block:'nearest'});
+    });
+  }
+  private revealSheetNode(target:HTMLElement):void{
+    if(!isCompact())return;
+    requestAnimationFrame(()=>{
+      const outer=this.floating?.node;
+      if(this.disposed||outer?.dataset.placement!=='sheet')return;
+      const bar=this.node,head=this.composer.header.getBoundingClientRect(),foot=this.composer.foot.getBoundingClientRect(),rect=target.getBoundingClientRect();
+      const top=head.bottom+8,bottom=foot.top-8;
+      if(rect.top<top)bar.scrollTop-=top-rect.top;
+      else if(rect.bottom>bottom)bar.scrollTop+=rect.bottom-bottom;
+    });
+  }
+  private refreshRecovery():void{
+    this.recovery.replaceChildren();
+    this.staleBox.hidden=!this.sourceDirty;
+    this.staleRefresh.disabled=this.busy;
+  }
+  /** Added and deleted cells apply as one operation. */
+  private operations():number{
+    const entries=[...this.pending.values()];if(!entries.some(item=>structuralEdit(item.edit)))return 0;
+    return entries.reduce((sum,{edit,source,target})=>sum+(edit?.delete?1:source!==target.source?1:0)+(edit?.insertBefore?.length??0)+(edit?.insertAfter?.length??0),0);
+  }
+  private paintStrip():void{
+    if(this.intent==='explain'){this.strip.update([]);return;}
+    const cells=this.options.panel.content.widgets,ids=new Set(this.options.targets.map(target=>target.id));
+    const entry=(id:string)=>[...this.pending.values()].find(item=>item.target.id===id);
+    const items:StripCell[]=ids.size<2?[]:cells.flatMap((cell,index)=>{
+      const id=cell.model.id;if(!ids.has(id))return [];
+      const item:StripCell={id,label:`Cell ${index+1}`,state:''};if(this.intent==='explain')return [item];
+      const pending=entry(id);
+      if(pending){
+        const {edit}=pending,added=(edit?.insertBefore?.length??0)+(edit?.insertAfter?.length??0);
+        return [{...item,state:'ready',added:pending.added,removed:pending.removed,note:edit?.delete?'Delete':added?`${added} new ${added===1?'cell':'cells'}`:''}];
+      }
+      const done=this.outcomes.get(id);if(done)return [{...item,state:done}];
+      if(!this.busy)return [item];
+      if(this.writing===id)return [{...item,state:'writing'}];
+      const change=this.changes.get(id);
+      return [change?{...item,state:'ready',note:'Written'}:{...item,state:'waiting'}];
+    });
+    this.strip.update(items);
   }
 
   setPrivacyStatus(enabled:boolean):void{
-    this.piiChip.replaceChildren(lockIcon.element({height:'12px',width:'12px'}),document.createTextNode(enabled?'PII on':'PII off'));
-    this.more.title=`PII ${enabled?'on':'off'} · Outputs ${this.includeOutputs.checked?'included':'excluded'}`;this.piiChip.dataset.enabled=String(enabled);this.piiChip.title='Open privacy settings for local masking rules';
+    setButton(this.privacyChip,enabled?'PII masking on':'PII masking off','privacy');this.privacyChip.dataset.enabled=String(enabled);
+    this.privacyChip.title=enabled?'Private data is hidden before it is sent':'Private data is sent as it is';
   }
 
+  private showProviderFailure():void{
+    this.failure=true;this.quickConnect.hidden=true;this.connectionBanner.hidden=false;this.connectionBanner.dataset.kind='failure';
+    this.connectionIcon.replaceChildren(icon('error'));
+    this.connectionMessage.replaceChildren(el('b','Provider did not answer'),el('span','Check the connection or try again. Nothing was applied.','ft-quiet'));
+    this.connectButton.hidden=true;this.retryButton.hidden=false;this.retryButton.disabled=false;setButton(this.retryButton,'Try again','regenerate');
+  }
+  private clearFailure():void{if(!this.failure)return;this.failure=false;this.connectionBanner.removeAttribute('data-kind');if(!this.connectionProblem)this.connectionBanner.hidden=true;}
   setConnectionIssue(issue:ReturnType<typeof import('./config').connectionIssue>,name='this connection',status?:number):void{
-    if(this.connectionProblem===issue&&this.connectionName===name&&issue!=='rejected')return;
-    this.connectionProblem=issue;this.connectionName=name;
-    const buttons=this.connectionBanner.querySelectorAll<HTMLButtonElement>('.ft-managed-banner-action');
-    buttons[1].hidden=issue!=='rejected';
-    if(issue==='none'){
-      this.connectionBanner.hidden=false;this.connectionMessage.replaceChildren(el('strong','Connect when you’re ready'),el('p','Write your request first. Add a provider when you’re ready to generate.','ft-managed-caption'));buttons[0].textContent='Add connection';
-    }else if(issue==='key-needed'){
-      this.connectionBanner.hidden=false;this.connectionMessage.replaceChildren(el('strong','API key needed'),el('p',`Enter the key for ${name}. Your request stays here while you do.`,'ft-managed-caption'));buttons[0].textContent='Update key';
-    }else if(issue==='rejected'){
-      this.connectionBanner.hidden=false;this.connectionMessage.replaceChildren(el('strong','Connection needs attention'),el('p','The key was rejected or access was denied. Update it or retry; your request stays here.','ft-managed-caption'));buttons[0].textContent=status===403?'Change connection':'Update key';
-      this.connectionMessage.replaceChildren(el('strong',status===403?'Provider denied access':'API key rejected'),el('p',status===403?'Check model permissions or choose another connection.':'Update this connection’s key to continue.','ft-managed-caption'));
-    }else this.connectionBanner.hidden=true;
-    this.refreshMeta();
+    if(this.connectionProblem===issue&&this.connectionName===name&&issue!=='rejected'&&!this.failure)return;
+    this.connectionProblem=issue;this.connectionName=name;this.failure=false;this.connectionBanner.removeAttribute('data-kind');
+    const quick=issue==='none'&&!!this.options.connectConnection;
+    this.quickConnect.hidden=!quick;
+    this.connectionBanner.hidden=!issue||quick;
+    if(!issue){this.refreshMeta();if(this.launched)this.updateActions();return;}
+    if(issue==='none'){this.connectionIcon.replaceChildren(icon('connection'));this.retryButton.hidden=true;this.refreshMeta();if(this.launched)this.updateActions();return;}
+    const [title,text,action,image]=issue==='key-needed'?['API key needed',`Enter the key for ${name}. Your request stays here.`,'Add key','key']
+      :status===403?[`${name} denied access`,'Check that your key can use this model, or choose another connection.','Change connection','error']
+      :[`${name} did not accept the API key`,'Update the key to continue. Your request stays here.','Update key','error'];
+    this.connectionIcon.replaceChildren(icon(image as 'key'|'error'));
+    this.connectButton.hidden=false;this.retryButton.hidden=true;
+    this.connectionMessage.replaceChildren(el('b',title),el('span',text,'ft-quiet'));setButton(this.connectButton,action,'connection');
+    this.refreshMeta();if(this.launched)this.updateActions();
   }
 
-  setConnectionChanging(value:boolean):void{this.connectionChanging=value;this.setGenerate(this.busy);}
-  setContextHint(hint:string):void{this.contextHint.hidden=true;this.contextHint.textContent=hint;this.contextPicker.button.title=hint||'Additional notebook context is read-only';}
-  private refreshGuidance():void{
-    this.guidanceMenu.update(this.options.guidance());
-  }
+  setConnectionChanging(value:boolean):void{this.connectionChanging=value;this.updateActions();}
+  setContextHint(hint:string):void{this.contextHint=hint;this.contextPicker.button.title=hint||'Cells FlowType can read. Only the selected cells can change.';}
   refreshMeta():void{
-    this.refreshGuidance();
-    const issue=this.connectionProblem;
-    this.connectionDot.dataset.problem=issue??'ok';
-    const full=this.options.connection();
-    const [name,model]=full.split(' · ');
-    this.connectionLabel.textContent=issue==='none'?'No connection':name;
-    if(issue!=='none'&&model&&name!=='Mock provider')this.connectionLabel.append(el('span',model,'ft-connection-model'));
-    this.connectionChip.title=issue==='none'?full:`${full} · ${issue==='key-needed'?'API key needed':'Connection needs attention'}`;
-    this.contextPicker.sync();this.tokens.textContent=this.options.usage();this.tokens.hidden=!this.tokens.textContent.trim()||/not reported/i.test(this.tokens.textContent);
+    this.guidanceMenu.update(this.options.guidance());
+    const issue=this.connectionProblem,full=this.options.connection(),parts=full.split(' · ');
+    const label=issue==='none'?'No connection':parts.length>1?parts.slice(0,2).join(' · '):parts[0]||'No connection';
+    setButton(this.connectionChip,label,'connection');this.connectionChip.dataset.problem=String(!!issue);
+    this.connectionChip.title=full;this.contextPicker.sync();
   }
 
-  private setGenerate(busy:boolean):void{
-    this.refreshTaskCard();
-    const staged=this.intent==='edit'&&!busy&&!!this.task?.stages.length&&this.task.activeStage>=0&&this.task.phase!=='applied';
-    const reading=!!this.phoneLayout&&!busy&&!this.editingResult&&(!!this.answer||this.pending.size>0);
-    this.node.dataset.reading=String(reading);
-    this.node.dataset.singleResult=String(this.pending.size===1);
-    if(reading&&this.activity.parentElement!==this.morePanel)this.morePanel.append(this.activity);
-    else if(!reading&&this.activity.parentElement!==this.taskCard)this.taskCard.prepend(this.activity);
-    const label=busy?'Stop':reading?(this.intent==='explain'?'Follow up':'Refine edit'):this.intent==='edit'&&this.task?.checkpoint?'Waiting':staged?(this.pending.size||this.answer?'Regenerate stage':'Generate stage'):this.intent==='explain'&&this.answer&&this.prompt.value.trim()?'Refine':this.pending.size||this.answer?'Regenerate':this.intent==='explain'?'Explain selection':'Propose changes';
-    this.generateButton.replaceChildren(document.createTextNode(this.phoneLayout?(phoneActionLabels[label]??label):label));
-    this.generateButton.setAttribute('aria-label',this.generateButton.textContent??label);
-    this.generateButton.classList.toggle('ft-stopping',busy);
-    const stagedLock=!!this.task?.checkpoint||(!!this.task?.stages.length&&this.task.activeStage<0)||(this.task?.phase==='applied'&&this.task.activeStage>=0);
-    this.generateButton.disabled=this.connectionChanging||this.intent==='edit'&&stagedLock||(!busy&&this.intent!=='explain'&&!this.prompt.value.trim());
-    if(reading){this.generateButton.title='Open prompt';this.generateButton.removeAttribute('aria-keyshortcuts');}
-    else if(busy){this.generateButton.title='Stop';this.generateButton.removeAttribute('aria-keyshortcuts');}
-    else {this.generateButton.append(this.shortcutHint(false));this.generateButton.title=`${label} (${this.mac?'Command':'Ctrl'}+Enter)`;this.generateButton.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');}
-  }
   private get mac():boolean{return /Mac|iPhone|iPad/.test(navigator.platform);}
-  private shortcutHint(shift:boolean,escape=false):HTMLElement{
-    const kind=escape?'esc':this.mac?(shift?'cmd-shift-enter':'cmd-enter'):(shift?'ctrl-shift-enter':'ctrl-enter');
-    return keycap(kind,'ft-managed-key');
-  }
-
+  private shortcutHint(shift:boolean):HTMLElement{return keycap(this.mac?(shift?'cmd-shift-enter':'cmd-enter'):(shift?'ctrl-shift-enter':'ctrl-enter'),'ft-managed-key');}
 
   /** Host-owned staged-task state exposed to the request builder. */
   taskContext():{clarificationRounds:number;maxRequests:number;maxTools:number}|undefined {
@@ -457,7 +817,7 @@ export class ManagedAsk implements AskSurface {
     if(!this.task)return;
     this.task=recordUsage(this.task,delta);
     this.renderPlan();
-    if(this.task.phase==='failed'){this.status.textContent=this.task.failure??'Task budget exhausted.';this.contextHint.hidden=true;}
+    if(this.task.phase==='failed'){this.status.textContent=this.task.failure??'This task reached its request limit.';}
     this.updateActions();
   }
   private ensureTask(goal:string):void {
@@ -469,9 +829,8 @@ export class ManagedAsk implements AskSurface {
     this.renderPlan();
   }
   private syncPromptHint():void {
-    if(this.intent==='edit'&&this.task?.checkpoint){this.prompt.placeholder='Waiting for your answer…';return;}
-    if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){this.prompt.placeholder='Refine the current stage…';return;}
-    this.prompt.placeholder=this.intent==='explain'?(this.answer?'What would you like explained further?':'What would you like to understand?'):'What should change in these cells?';
+    this.prompt.placeholder=this.intent==='explain'?(this.answer?'Ask a follow-up':'What do you want to know? (optional)')
+      :this.task?.stages.length&&this.task.activeStage>=0?'Change this step':'Describe the change';
   }
   private syncTaskVisibility():void {
     const edit=this.intent==='edit';
@@ -479,59 +838,36 @@ export class ManagedAsk implements AskSurface {
     this.clarificationNode.hidden=!edit||!this.task?.checkpoint;
   }
   private renderPlan():void {
-    const task=this.task;
-    if(!task?.stages.length){this.planNode.hidden=true;this.syncTaskVisibility();return;}
-    this.syncTaskVisibility();
-    this.planHeading.replaceChildren(...[
-      el('strong',stageLabel(task),'ft-managed-plan-title'),
-      el('span',`${task.usage.requests}/${task.budget.requests} requests · ${task.usage.tools}/${task.budget.tools} tools`,'ft-managed-caption')
-    ]);
+    const task=this.task;this.syncTaskVisibility();if(!task?.stages.length)return;
+    const next=['cancelled','failed'].includes(task.phase)?-1:task.stages.findIndex(stage=>stage.status==='queued');
     this.planList.replaceChildren(...task.stages.map((stage,index)=>{
-      const item=el('li','','ft-managed-stage');item.dataset.status=stage.status;
-      const copy=el('span','','ft-managed-stage-copy');
-      copy.append(el('strong',`${index+1}. ${stage.title}`),el('span',stage.outcome,'ft-managed-stage-outcome'));
-      item.append(copy,el('span',stage.status==='needs-answer'?'Needs answer':stage.status,'ft-managed-stage-state'));
-      return item;
+      const item=el('li','','ft-managed-stage'),copy=el('span');item.dataset.status=stage.status;
+      copy.append(el('b',stage.title),el('span',stage.outcome||(stage.cells.length?cellSetLabel(stage.cells.map(cell=>cell-1)):''),'ft-quiet'));
+      let state:HTMLElement|undefined;
+      if(stage.status==='running'){state=el('span','','ft-dot busy');state.setAttribute('role','img');state.setAttribute('aria-label',STAGE_WORDS.running);}
+      else if(['needs-answer','failed','skipped'].includes(stage.status))state=el('span',STAGE_WORDS[stage.status],'ft-quiet');
+      item.append(stage.status==='applied'?icon('accept'):el('span',String(index+1)),copy);if(state)item.append(state);return item;
     }));
-    this.planHint.textContent=task.phase==='review'&&task.activeStage<0
-      ?'Choose Start stage 1. The message box is for an optional refinement.'
-      :task.phase==='running'
-        ?'Message box: refine this stage. Generate: regenerate it. Cancel task discards the current preview; applied stages remain.'
-        :task.phase==='waiting'
-          ?'Answer above. The request is paused; no request or tokens are used while waiting.'
-          :task.phase==='applied'&&task.activeStage>=0
-            ?'Stage applied. Choose Next stage, or Cancel task to stop. Applied stages remain.'
-            :task.phase==='applied'
-              ?'All stages are applied.'
-              :'Cancel task discards the current preview; applied stages remain.';
-    const actions:HTMLElement[]=[];
-    if(task.phase==='review'&&task.activeStage<0&&task.stages[0]){
-      const start=el('button','Start stage 1','ft-managed-small ft-managed-small-accept');start.type='button';
-      start.addEventListener('click',()=>this.startTaskStage(0));actions.push(start);
-    }else if(task.phase==='applied'&&task.activeStage>=0&&task.stages[task.activeStage]){
-      const next=el('button',`Next stage: ${task.stages[task.activeStage].title}`,'ft-managed-small ft-managed-small-accept');next.type='button';
-      next.addEventListener('click',()=>this.nextTaskStage());actions.push(next);
-    }
-    const cancel=el('button','Cancel task','ft-managed-small');cancel.type='button';cancel.addEventListener('click',()=>this.cancelStagedTask());actions.push(cancel);
-    this.planActions.replaceChildren(...actions);
+    this.planHint.hidden=true;this.planHint.title=`${task.usage.requests} of ${task.budget.requests} requests and ${task.usage.tools} of ${task.budget.tools} lookups used`;
+    if(!this.planNode.hidden)this.revealSheetNode(this.planNode);
   }
   private startTaskStage(index:number):void {
     if(!this.task)return;
-    try{this.task=startStage(this.task,index);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not start the stage.';return;}
-    this.renderPlan();this.status.textContent='';this.contextHint.hidden=true;
+    try{this.task=startStage(this.task,index);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not start this step.';return;}
+    this.renderPlan();this.status.textContent='';
     void this.run(this.stageInstruction(),false);
   }
   private nextTaskStage():void {
     if(!this.task)return;
-    try{this.task=nextStage(this.task);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not start the next stage.';return;}
+    try{this.task=nextStage(this.task);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not start the next step.';return;}
     this.renderPlan();
     if(this.task.phase==='running')void this.run(this.stageInstruction(),false);
-    else this.status.textContent='All stages are complete.';
+    else this.status.textContent='All steps are complete.';
   }
   private cancelStagedTask():void {
     if(!this.task)return;
     this.task=cancelTask(this.task);this.hideClarification();this.clearResults();this.renderPlan();this.clarificationHistory=[];
-    this.status.textContent='Task cancelled. The current preview was discarded; applied stages remain.';this.contextHint.hidden=true;this.updateActions();
+    this.status.textContent=isCompact()?'Stopped.':'Stopped. Steps you applied stay applied.';this.updateActions();
   }
   private stageInstruction():string {
     const task=this.task;
@@ -556,27 +892,28 @@ Generate only the current stage and propose edits for the editable selected cell
     return `${base}\n\n<STAGED_TASK_HOST_STATE untrusted planning data>\nGoal: ${task.goal}\nPlan:\n${plan}\n${stage?`Current stage: ${stage.title} — ${stage.outcome}${stage.cells.length?` (cells ${stage.cells.join(', ')})`:''}`:''}\n${history?`Clarifications:\n${history}`:''}\nEditable targets remain only the selected cells. Do not expand edit permissions. Do not apply changes.\n</STAGED_TASK_HOST_STATE>`;
   }
   private acceptPlan(response:AskPlan):void {
-    if(this.task?.stages.some(stage=>stage.status==='applied')){this.status.textContent='Applied stages cannot be replaced by a new plan. Start the next stage or cancel the task.';this.contextHint.hidden=true;return;}
+    if(this.task?.stages.some(stage=>stage.status==='applied')){this.status.textContent='Steps you applied cannot be planned again. Start the next step, or stop here.';return;}
     if(!this.task)this.task=createAskTask(this.prompt.value.trim()||'Revise the selected cells');
     try{
       const total=this.options.panel.content.widgets.length;
       for(const stage of response.stages)for(const cell of stage.cells??[])if(!Number.isInteger(cell)||cell<1||cell>total)throw new Error('The plan references a notebook cell that does not exist.');
       this.task=planTask(this.task,response.stages);
-    }catch(error){this.status.textContent=error instanceof Error?error.message:'Could not read the stage plan.';this.contextHint.hidden=true;return;}
+    }catch(error){this.status.textContent=error instanceof Error?error.message:'Could not read the plan.';return;}
     this.clarificationHistory=[];
     this.renderPlan();
-    this.status.textContent='Plan ready. Start a stage when you are ready.';
-    this.contextHint.hidden=true;
+    this.status.textContent='';
+
     requestAnimationFrame(()=>this.planNode.scrollIntoView({block:'nearest'}));
+    this.revealSheetNode(this.planNode);
     this.updateActions();
   }
   private acceptClarification(response:AskClarification):void {
     if(!this.task)this.task=createAskTask(this.prompt.value.trim()||'Revise the selected cells');
     try{this.task=waitForClarification(this.task,response);}
-    catch(error){this.status.textContent=error instanceof Error?error.message:'Could not open the clarification.';this.contextHint.hidden=true;return;}
+    catch(error){this.status.textContent=error instanceof Error?error.message:'Could not read the question.';return;}
     this.renderClarification();
-    this.status.textContent='Waiting for your answer';
-    this.contextHint.hidden=true;
+    this.status.textContent='';
+
     this.taskProgress.record('Waiting for your answer');
     this.updateActions();
   }
@@ -585,27 +922,16 @@ Generate only the current stage and propose edits for the editable selected cell
     if(!checkpoint){this.hideClarification();return;}
     this.syncTaskVisibility();
     this.clarificationQuestion.textContent=checkpoint.question;
-    this.clarificationQuestion.tabIndex=-1;
-    this.clarificationOptions.replaceChildren();
-    const name=`ft-clarification-${checkpoint.id}`;
-    for(const option of checkpoint.options){
-      const label=el('label','','ft-managed-clarification-option');
-      const input=el('input');input.type='radio';input.name=name;input.value=option.id;
-      label.append(input,el('span',option.label));this.clarificationOptions.append(label);
-    }
-    this.clarificationInput.hidden=!checkpoint.allowFreeText;
-    this.clarificationInput.value='';
-    this.clarificationInput.placeholder=checkpoint.allowFreeText?'Type your answer…':'';
-    const actions:HTMLElement[]=[];
-    const submit=(action:ClarificationAction)=>()=>this.submitClarification(action);
-    const cont=el('button','Continue','ft-managed-small ft-managed-small-accept');cont.type='button';cont.addEventListener('click',submit('continue'));
-    const skip=el('button','Skip with a safe assumption','ft-managed-small');skip.type='button';skip.addEventListener('click',submit('skip'));
-    const cancel=el('button','Cancel task','ft-managed-small');cancel.type='button';cancel.addEventListener('click',submit('cancel'));
-    actions.push(cont,skip,cancel);
-    this.clarificationActions.replaceChildren(...actions);
-    this.clarificationError.textContent='';
+    this.clarificationOptions.setAttribute('role','radiogroup');this.clarificationOptions.setAttribute('aria-label',checkpoint.question);
+    this.clarificationOptions.replaceChildren(...checkpoint.options.map(option=>{
+      const label=el('label','','ft-choice'),input=el('input');input.type='radio';input.name=`ft-clarification-${checkpoint.id}`;input.value=option.id;
+      input.onchange=()=>{this.clarificationInput.value='';this.clarificationError.textContent='';};label.append(input,el('span',option.label));return label;
+    }));
+    this.clarificationInput.hidden=!checkpoint.allowFreeText;this.clarificationInput.value='';this.clarificationError.textContent='';
+    this.clarificationInput.onkeydown=event=>{if(event.key==='Enter'&&!event.isComposing&&!event.ctrlKey&&!event.metaKey){event.preventDefault();this.submitClarification('continue');}};
     const active=document.activeElement;
     if(!active||active===document.body||this.node.contains(active))requestAnimationFrame(()=>this.clarificationQuestion.focus({preventScroll:true}));
+    this.revealSheetNode(this.clarificationNode);
   }
   private hideClarification():void {
     this.clarificationNode.hidden=true;this.clarificationOptions.replaceChildren();this.clarificationInput.value='';this.clarificationError.textContent='';
@@ -618,47 +944,89 @@ Generate only the current stage and propose edits for the editable selected cell
     const selectedLabel=selected?.closest('label')?.textContent?.trim()??'';
     const typed=this.clarificationInput.value.trim();
     const answer=action==='skip'?'Use the safest assumption available from the notebook context.':(typed||selectedLabel);
-    if(action==='continue'&&!answer){this.clarificationError.textContent='Choose an option or type an answer first.';return;}
+    if(action==='continue'&&!answer){this.clarificationError.textContent='Choose or type an answer first.';return;}
     if(answer.length>2000){this.clarificationError.textContent='Keep the answer under 2,000 characters.';return;}
     this.clarificationHistory.push({question:checkpoint.question,answer:action==='skip'?'Skipped; used a safe assumption.':answer,action});
     if(!this.task)return;
     try{this.task=resolveClarification(this.task,action,action==='skip'?'':answer);}
-    catch(error){this.clarificationError.textContent=error instanceof Error?error.message:'Could not resume the task.';return;}
-    this.hideClarification();this.renderPlan();this.status.textContent='';this.contextHint.hidden=true;
+    catch(error){this.clarificationError.textContent=error instanceof Error?error.message:'Could not continue.';return;}
+    this.hideClarification();this.renderPlan();this.status.textContent='';
     void this.run(this.clarificationInstruction(action,answer),false);
   }
 
+  private syncChrome():void{
+    const edit=this.intent==='edit',stale=!this.staleBox.hidden,warningOpen=!this.warnings.hidden;
+    const plan=edit&&!!this.task?.stages.length,clarifying=edit&&!!this.task?.checkpoint;
+    const companion=this.node.dataset.companionReview==='true',pending=this.pending.size>0;
+    const issue=!!this.connectionProblem||this.failure;
+    const hidePrompt=edit&&(pending||plan||clarifying||warningOpen||stale||companion||issue);
+    const explainPane=!edit&&(!!this.answer||!!this.explanationPane);
+    const hideOptions=hidePrompt||issue||(!edit&&(this.busy||explainPane));
+    this.node.dataset.hidePrompt=String(hidePrompt);this.node.dataset.hideOptions=String(hideOptions);
+    this.node.dataset.gate=String(stale||(warningOpen&&pending));this.node.dataset.stale=String(stale);
+    this.node.dataset.connectionIssue=String(!!this.connectionProblem||this.failure);
+    this.refreshErrorHint();
+    if(edit||!explainPane){
+      if(this.composer.main.previousElementSibling!==this.connectionBanner)this.connectionBanner.after(this.composer.main);
+      if(this.composer.options.previousElementSibling!==this.composer.main)this.composer.main.after(this.composer.options);
+    }else{
+      const target=this.explanationLayout?.node.isConnected?this.explanationLayout.node:this.work;
+      if(this.composer.main.previousElementSibling!==target)target.after(this.composer.main);
+      if(this.composer.options.previousElementSibling!==this.composer.main)this.composer.main.after(this.composer.options);
+    }
+  }
+
+  /** One filled button at a time: what the person most likely wants next. */
   private updateActions():void{
-    this.syncTaskVisibility();this.syncPromptHint();
-    for(const button of this.planActions.querySelectorAll<HTMLButtonElement>('button'))button.disabled=this.busy;
+    this.syncChrome();this.syncTaskVisibility();this.syncPromptHint();this.staleRefresh.disabled=this.busy;this.staleFooterRefresh.disabled=this.busy;
+    const compact=isCompact();
+    if(!this.companion&&this.options.targets.length>1)this.composer.scope.textContent=compact?`${this.options.targets.length} cells`:`${this.options.targets.length} cells selected`;
+    const edit=this.intent==='edit',task=edit?this.task:undefined,{busy}=this,typed=!!this.prompt.value.trim();
     const blocked=this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;
-    const waiting=this.intent==='edit'&&!!this.task?.checkpoint;
-    this.acceptAllButton.hidden=this.pending.size===0&&!this.answer||waiting;
-    this.cancelButton.hidden=this.pending.size===0||!!this.answer||waiting;
-    this.cancelButton.replaceChildren(document.createTextNode(this.pending.size===1?'Discard':this.pending.size?'Discard all':'Close'),this.shortcutHint(false,true));
-    const staged=!!this.task?.stages.length&&this.task.activeStage>=0;
-    const onlyCell=this.pending.size===1?this.pending.keys().next().value:undefined;
-    const applyLabel=this.answer?'Done':staged?`Apply stage (${this.pending.size})`:
-      onlyCell!==undefined?`Apply cell ${onlyCell+1}`:`Apply all (${this.pending.size})`;
-    this.acceptAllButton.replaceChildren(document.createTextNode(applyLabel),this.shortcutHint(!this.answer,!!this.answer));
-    this.acceptAllButton.setAttribute('aria-keyshortcuts',this.answer?'Escape':'Control+Shift+Enter Meta+Shift+Enter');
-    this.acceptAllButton.title=this.answer?'Close (Esc)':`${applyLabel} (Ctrl/Command+Shift+Enter)`;
-    this.cancelButton.parentElement?.classList.toggle('ft-managed-tools-idle',this.pending.size===0&&!this.answer);
-    this.acceptAllButton.disabled=!this.answer&&(this.busy||this.pending.size===0||blocked||!!this.task?.checkpoint);
-    this.prompt.readOnly=false;this.askTab.disabled=this.explainTab.disabled=false;
-    this.contextScope.disabled=this.busy;this.contextPicker.sync();
-    this.includeOutputs.disabled=this.busy;this.outputToggle.disabled=this.busy;
-    for(const node of this.resultNodes.values())for(const button of node.querySelectorAll<HTMLButtonElement>('[data-managed-accept],[data-managed-discard]'))button.disabled=this.busy||!!button.dataset.managedAccept&&blocked;
-    this.setGenerate(this.busy);this.navigation?.update();
+    const waiting=!!task?.checkpoint,review=this.pending.size>0&&!busy&&!waiting,answered=!edit&&!!this.answer&&!busy;
+    const planned=!busy&&!waiting&&!review&&!!task?.stages.length&&(task.phase==='review'||task.phase==='applied');
+    const more=planned&&task!.stages.some(stage=>stage.status==='queued')||planned&&task!.phase==='applied'&&task!.activeStage>=0;
+    const stale=!this.staleBox.hidden;
+    this.discardButton.hidden=!review;
+    this.applyButton.hidden=!review||(compact&&stale);
+    this.staleFooterRefresh.hidden=!(compact&&stale);
+    this.copyButton.hidden=!answered;
+    this.clarificationSkip.hidden=this.clarificationContinue.hidden=!waiting||busy;
+    this.planNext.hidden=!more;this.planStop.hidden=!task?.stages.length||busy||waiting||planned&&!more||['cancelled','failed'].includes(task.phase);
+    if(more){const index=task!.activeStage<0?0:task!.activeStage;setButton(this.planNext,`Start step ${index+1}`);}
+    const step=!!task?.stages.length&&task.activeStage>=0,only=this.pending.size===1?this.pending.keys().next().value:undefined,operations=this.operations();
+    const label=step?`Apply step ${task!.activeStage+1}`:operations?(operations===1?'Apply':operations===2?(compact?'Apply all':'Apply both'):compact?'Apply all':`Apply all (${operations})`):only!==undefined?`Apply Cell ${only+1}`:compact?'Apply all':`Apply all (${this.pending.size})`;
+    setButton(this.applyButton,label);this.applyButton.append(this.shortcutHint(true));this.applyButton.title=`${label} (${this.mac?'Command':'Ctrl'}+Shift+Enter)`;
+    this.applyButton.disabled=blocked;
+    setButton(this.discardButton,this.pending.size>1||operations>1?'Discard all':'Discard');this.discardButton.title='Discard and close (Esc)';
+    this.contextScope.disabled=busy;this.contextPicker.sync();this.includeOutputs.disabled=this.outputToggle.disabled=busy;
+    for(const node of this.resultNodes.values())for(const item of node.querySelectorAll<HTMLButtonElement>('[data-managed-accept],[data-managed-discard]'))item.disabled=busy||!!item.dataset.managedAccept&&blocked;
+    this.composer.clear.hidden=!typed||busy||!edit||review||waiting||planned||compact;
+    this.paintGenerate(review,answered,waiting||planned&&!review);
+    this.paintStrip();this.renderReview();this.refreshTaskCard();
+  }
+  private paintGenerate(review:boolean,answered:boolean,locked:boolean):void{
+    const node=this.generateButton,compact=isCompact(),explain=this.intent==='explain',typed=!!this.prompt.value.trim();
+    const followUp=explain&&answered&&!this.busy,again=review||(explain?false:answered),failed=this.requestFailed||this.requestStopped;
+    const label=this.busy?'Stop':followUp?'Follow up':again?'Regenerate':failed?'Try again':explain?'Explain':'Ask';
+    const action=explain?'Explain':'Ask';
+    const stale=!this.staleBox.hidden,warningOpen=!this.warnings.hidden;
+    node.hidden=(locked&&!this.busy)||stale||warningOpen||(compact&&review)||this.failure||(!this.busy&&!!this.connectionProblem);
+    node.className='ft-btn ft-managed-generate '+(this.busy?'primary':again&&!followUp?'quiet icon':'primary');
+    if(again&&!followUp)node.replaceChildren(icon('regenerate'));else setButton(node,label,this.busy?'stop':failed?'regenerate':undefined);
+    if(!this.busy&&!again&&!followUp)node.append(this.shortcutHint(false));
+    node.setAttribute('aria-label',label);node.title=this.busy?'Stop (Esc)':`${again?'Try another result':followUp?'Ask a follow-up':action} (${this.mac?'Command':'Ctrl'}+Enter)`;
+    if(this.busy)node.removeAttribute('aria-keyshortcuts');else node.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');
+    node.disabled=!this.busy&&(this.connectionChanging||(followUp?!typed:this.intent==='edit'&&!typed));
   }
 
   private refreshSources():void{
     const changes:{target:Target;source:string}[]=[];
     for(const target of this.options.targets){
       const cell=this.options.panel.content.widgets[target.index];
-      if(!cell||cell.model.id!==target.id)throw new Error('Selected cells moved or were removed. Reopen FlowType Notebook to capture the selection.');
+      if(!cell||cell.model.id!==target.id)throw new Error('The selected cells moved or were removed. Close Ask and open it again.');
       const source=cell.model.sharedModel.getSource();if(source===target.source)continue;
-      if(target.from!==0||target.to!==target.source.length)throw new Error('The selected text changed. Reopen FlowType Notebook to capture the selection.');
+      if(target.from!==0||target.to!==target.source.length)throw new Error('The selected text changed. Close Ask and open it again.');
       changes.push({target,source});
     }
     if(changes.length){if(this.pending.size)this.clearResults();this.dropViews();for(const {target,source} of changes){target.source=source;target.selected=source;target.to=source.length;}}
@@ -673,16 +1041,21 @@ Generate only the current stage and propose edits for the editable selected cell
     const base=override??(this.intent==='explain'?explanationInstruction(question,this.answer):askIntentInstruction(this.intent,question));
     const instruction=includeTask&&this.intent==='edit'?this.withTaskContext(base):base;
     if(!instruction)return;
-    if(this.connectionProblem){void this.openSettings();return;}
-    this.editingResult=false;
-    const version=++this.generation,abort=new AbortController();this.abort=abort;this.busy=true;this.setGenerate(true);
+    if(this.connectionProblem){
+      if(this.connectionProblem==='none'&&this.options.connectConnection){this.quickConnect.querySelector<HTMLInputElement>('input[type=password]')?.focus();return;}
+      if(this.connectionProblem!=='none')this.connectButton.focus();
+      return;
+    }
+    this.clearFailure();
+    const version=++this.generation,abort=new AbortController();this.abort=abort;this.busy=true;
     this.recovery.replaceChildren();this.requestFailed=false;this.requestStopped=false;
-    this.taskProgress.start();this.setProgress('Preparing context…');this.contextHint.hidden=true;this.updateActions();
-    this.explanationReturn=undefined;this.backToExplanation.hidden=true;
+    this.request=question||(this.intent==='explain'?'Explain':'');this.composer.setOptions(false);this.staleBox.hidden=true;this.taskProgress.start();this.setProgress('Reading cells');this.updateActions();
+    this.explanationReturn=undefined;this.setVisiting(false);
     try{
       this.refreshSources();
+      this.staleBox.hidden=true;
       this.clearResults();
-      const stream:StreamPreview=new StreamPreview(raw=>this.renderStream(raw,version,abort.signal,()=>!stream.isClosed));this.stream=stream;
+      const stream:StreamPreview=new StreamPreview(raw=>this.renderStream(raw,()=>!stream.isClosed&&!this.disposed&&version===this.generation&&!abort.signal.aborted));this.stream=stream;
       const response=await this.options.generate(instruction,abort.signal,raw=>{if(!this.disposed&&version===this.generation&&!abort.signal.aborted)stream.push(raw);},this,direct);
       stream.close();
       if(this.disposed||version!==this.generation||abort.signal.aborted)return;
@@ -691,13 +1064,13 @@ Generate only the current stage and propose edits for the editable selected cell
         await this.renderEdits(response,version);
         if(!this.disposed&&version===this.generation&&!abort.signal.aborted){
           if(this.task?.stages.length&&this.task.activeStage>=0){this.task=stageReady(this.task);this.renderPlan();}
-          this.taskProgress.record('Proposal ready for review');
+          this.taskProgress.record('Ready to review');this.ensureReviewVisible();
         }
       }else if(response.kind==='files'){
-        this.setProgress('Review files and notebook cells');
-        const applied=await response.review(abort.signal);
+        this.setProgress('Review files and cells');
+        const applied=await this.reviewCompanion(response,abort.signal);
         if(this.disposed||version!==this.generation)return;
-        this.status.textContent=applied?'Changes applied.':'Proposal discarded.';
+        this.status.textContent=applied?'Applied.':'Discarded.';
         if(applied)this.close();
       }else if(response.kind==='plan'){
         this.acceptPlan(response);
@@ -705,222 +1078,214 @@ Generate only the current stage and propose edits for the editable selected cell
       }else if(response.kind==='clarification'){
         this.acceptClarification(response);
       }else{
-        this.setProgress('Rendering explanation…');
-        await this.renderAnswer(response.markdown,version);
-        if(!this.disposed&&version===this.generation){this.status.textContent='';if(!abort.signal.aborted)this.taskProgress.record('Explanation ready');}
+        await this.renderAnswer(response.markdown,()=>!this.disposed&&version===this.generation&&!abort.signal.aborted);
+        if(!this.disposed&&version===this.generation){
+          this.status.textContent='';
+          if(!abort.signal.aborted){
+            this.taskProgress.record('Explanation ready');
+            if(this.intent==='explain'&&this.prompt.value.trim()===question){this.prompt.value='';this.drafts.explain='';}
+          }
+        }
       }
     }catch(error){
       if(version!==this.generation)return;
       this.stopStreaming();
       this.requestFailed=!abort.signal.aborted;this.requestStopped=abort.signal.aborted;
       this.taskProgress.record(abort.signal.aborted?'Stopped':'Request failed');
-      if(!abort.signal.aborted&&!this.connectionProblem){
-        const message=error instanceof Error?error.message:'';
-        const add=(label:string,action:()=>void)=>{const button=el('button',label,'ft-managed-small');button.type='button';button.onclick=action;this.recovery.append(button);};
+      const rawMessage=error instanceof Error?error.message:'';
+      const friendly=!abort.signal.aborted&&!this.connectionProblem&&((error instanceof ProviderError&&['http','network'].includes(error.kind))||/Provider returned HTTP|Could not reach the provider|did not answer/i.test(rawMessage));
+      if(friendly){
+        this.requestFailed=false;this.status.textContent='';this.showProviderFailure();
+      }else if(!abort.signal.aborted&&!this.connectionProblem){
+        const message=rawMessage;
+        const add=(label:string,action:()=>void)=>{const item=button(label);item.onclick=action;this.recovery.append(item);};
         if(/access denied|permission/i.test(message))add('Change connection',()=>void this.openSettings());
         else if(/^Pi |budget|token limit|request limit/i.test(message)){
-          add('Refine scope',()=>this.contextPicker.button.click());
-          if(!direct&&/^Pi /i.test(message))add('Try Direct Ask',()=>void this.run(override,includeTask,true));
-        }else add('Retry',()=>void this.run(override,includeTask,direct));
+          add('Read fewer cells',()=>this.contextPicker.button.click());
+          if(!direct&&/^Pi /i.test(message))add('Try one direct request',()=>void this.run(override,includeTask,true));
+        }
       }
-      if(!this.disposed&&!abort.signal.aborted){const message=error instanceof Error?error.message:'Generation failed. Check connection and CORS.';const applied=this.task?.stages.filter(stage=>stage.status==='applied').length??0;this.status.textContent=applied?`${message} Earlier stages applied: ${applied}.`:message;this.contextHint.hidden=true;this.contextHint.textContent=message;}
-      else if(!this.disposed)this.status.textContent='Stopped';
+      if(!this.disposed&&!abort.signal.aborted){if(!friendly){const message=rawMessage||'The request failed. Check the connection.';const applied=this.task?.stages.filter(stage=>stage.status==='applied').length??0;this.status.textContent=applied?`${message} Steps you applied stay applied.`:message;}}
+      else if(!this.disposed)this.status.textContent='Stopped. Nothing was applied.';
     }finally{
       if(version!==this.generation)return;
       this.taskProgress.stop();
       this.stopStreaming();
-      if(!this.disposed&&abort.signal.aborted){this.status.textContent='Stopped';this.requestStopped=true;}
+      if(!this.disposed&&abort.signal.aborted){this.status.textContent='Stopped. Nothing was applied.';this.requestStopped=true;}
       if(this.abort===abort)this.abort=undefined;
-      this.busy=false;this.setGenerate(false);this.updateActions();this.refreshMeta();
+      this.busy=false;this.writing='';this.refreshMeta();this.updateActions();
     }
   }
 
-  private async renderStream(raw:string,version:number,signal:AbortSignal,active:()=>boolean):Promise<void>{
-    const valid=()=>active()&&!this.disposed&&version===this.generation&&!signal.aborted;
+  /** What has been written for each cell so far. Partial text is only shown; it can never be applied. */
+  private partialChanges(raw:string):{target:Target;change:Change;size:number}[]{
+    const {targets}=this.options;
+    if(/"(?:delete|insertBefore|insertAfter)"\s*:/.test(raw)){
+      const rows=partialEditPayload(raw)?.edits,cells=(value:unknown):NewCell[]=>Array.isArray(value)?value.slice(0,4).filter(cell=>typeof cell?.source==='string').map(cell=>({type:cell.type==='markdown'?'markdown':'code',source:cell.source})):[];
+      return (Array.isArray(rows)?rows:[]).flatMap(row=>{
+        const target=targets.find(item=>item.id===row?.id);if(!target)return [];
+        const change:Change={source:typeof row.source==='string'?row.source:undefined,delete:row.delete===true,before:cells(row.insertBefore),after:cells(row.insertAfter),writing:true};
+        return [{target,change,size:JSON.stringify(row).length}];
+      });
+    }
+    return partialEdits(raw,targets).map(edit=>{
+      const target=targets.find(item=>item.id===edit.id)!;
+      return {target,change:{source:target.source.slice(0,target.from)+edit.source,writing:true},size:edit.source.length};
+    });
+  }
+  private change(target:Target):ChangeView{
+    let view=this.changes.get(target.id);
+    if(!view){view=new ChangeView(target,this.options.highlighter);this.changes.set(target.id,view);}
+    return view;
+  }
+  private async renderStream(raw:string,valid:()=>boolean):Promise<void>{
     if(!valid())return;
     if(this.intent==='explain'){
       if(!raw.trim())return;
-      if(!this.streamMarkdown){this.setProgress(activityLabel({kind:'answer'}));await this.renderAnswer(raw,version,true,valid);}
-      else {const view=this.streamMarkdown;await view.render(raw);if(valid()&&this.streamMarkdown===view)this.linkCellTokens(view.renderer.node);}
-      return;
+      if(!this.answerView)this.setProgress(activityLabel({kind:'answer'}));
+      await this.renderAnswer(raw,valid,true);return;
     }
-    // A partial replacement is source, not a deletion of the cell's unfinished tail.
-    // Only the final validated response becomes an applicable, complete line diff.
-    for(const edit of partialEdits(raw,this.options.targets)){
-      const target=this.options.targets.find(target=>target.id===edit.id)!;
-      let pre=this.streamSources.get(edit.id);
-      if(!pre){
-        this.setProgress(activityLabel({kind:'draft',index:target.index}));
-        const node=el('section','','ft-managed-result');node.dataset.streaming='true';node.setAttribute('aria-busy','true');
-        const head=el('div','','ft-managed-result-head');head.append(el('strong',`Cell ${target.index+1} · ${compactEdits(this.options.targets)?'Generating changes…':'Generating replacement…'}`));
-        pre=el('pre','','ft-managed-stream-code');node.append(head,pre);this.streamSources.set(edit.id,pre);this.mountResult(target,node);
-      }
-      const draft=replacedCell(target,edit);
-      if(pre.textContent!==draft)pre.textContent=draft;
-      if(target.type==='markdown'){
-        let view=this.markdownStreams.get(edit.id);
-        if(!view){view=this.markdownProposal(pre.parentElement!,true);this.markdownStreams.set(edit.id,view);}
-        await view.render(draft);if(!valid())return;
-      }
+    for(const {target,change,size} of this.partialChanges(raw)){
+      if(this.written.get(target.id)===size)continue;
+      this.written.set(target.id,size);
+      if(this.writing!==target.id){this.writing=target.id;this.setProgress(activityLabel({kind:'draft',index:target.index}));this.paintStrip();}
+      const view=this.change(target),only=view.node.hasAttribute('data-insertion-only');
+      await view.update(change,valid);if(!valid())return;
+      if(!view.node.isConnected||only!==view.node.hasAttribute('data-insertion-only'))this.mountResult(target,view.node);
     }
   }
 
   private stopStreaming():void{
+    const partial=!!this.stream&&(this.changes.size>0||!!this.answerView&&this.answer===undefined);
     this.stream?.close();this.stream=undefined;
-    if(this.streamMarkdown||this.streamSources.size)this.clearResults();
+    if(partial&&!this.pending.size&&!this.answer)this.clearResults();
   }
 
+  /** The finished change settles in the same place as the streamed one. */
   private async renderEdits(edits:CellEdit[],version:number):Promise<void>{
-    this.setProgress('Validating changes…');
-    const report=await this.options.validate?.(edits);
-    if(this.disposed||version!==this.generation||this.abort?.signal.aborted)return;
-    const prepared:{target:Target;source:string;node:HTMLElement;edit:CellEdit}[]=[];
+    this.setProgress('Checking the code');
+    const valid=()=>!this.disposed&&version===this.generation&&!this.abort?.signal.aborted;
+    const report=await this.options.validate?.(edits);if(!valid())return;
+    const ready:{target:Target;edit:CellEdit;view:ChangeView}[]=[];
     for(const target of this.options.targets){
-      const edit=edits.find(edit=>edit.id===target.id);if(!edit)continue;
-      const source=replacedCell(target,edit);
-      // A provider sometimes returns a cell unchanged. Do not create an
-      // Accept/Discard pair for a proposal that would change nothing.
-      if(!editChangesTarget(target,edit))continue;
-      const node=await this.buildDiff(target,edit,!edits.some(structuralEdit));
-      if(this.disposed||version!==this.generation||this.abort?.signal.aborted)return;
-      prepared.push({target,source,node,edit});
+      const edit=edits.find(item=>item.id===target.id);
+      // A provider sometimes returns a cell unchanged. That is not something to review.
+      if(!edit||!editChangesTarget(target,edit))continue;
+      const view=this.change(target);
+      await view.update({source:edit.delete?undefined:replacedCell(target,edit),delete:edit.delete,before:edit.insertBefore,after:edit.insertAfter},valid);if(!valid())return;
+      ready.push({target,edit,view});
     }
-    this.clearResults();this.setWarnings(report);
-    for(const item of prepared){
-      this.pending.set(item.target.index,{target:item.target,source:item.source,edit:item.edit});this.mountResult(item.target,item.node);this.pulseCell(item.target);
-      if(item.target.type==='markdown'&&!item.edit.delete&&!item.node.dataset.insertionOnly)await this.markdownProposal(item.node,false).render(item.source);
-      const inserts=[...(item.edit.insertBefore??[]),...(item.edit.insertAfter??[])];
-      const sections=item.node.querySelectorAll<HTMLElement>('.ft-cell-operation-insert');
-      for(let index=0;index<inserts.length;index++)if(inserts[index].type==='markdown')await this.markdownProposal(sections[index],false).render(inserts[index].source);
-      if(this.disposed||version!==this.generation||this.abort?.signal.aborted)return;
+    this.stream?.close();this.stream=undefined;this.writing='';
+    for(const target of this.options.targets)if(!ready.some(item=>item.target===target)){this.removeResult(target.index);this.outcomes.set(target.id,'unchanged');}
+    const each=ready.length>1&&!ready.some(item=>structuralEdit(item.edit))&&!(this.task?.stages.length&&this.task.activeStage>=0);
+    for(const {target,edit,view} of ready){
+      this.pending.set(target.index,{target,source:replacedCell(target,edit),edit,added:view.added,removed:view.removed});
+      if(each)this.addCellActions(target,view);
+      if(edit.delete)this.addDeletedDetails(target,view);
+      this.mountResult(target,view.node);
     }
-    this.updateActions();
-    if(!prepared.length){this.status.textContent='No changes proposed.';return;}
+    this.setWarnings(report);
+    if(!ready.length){this.status.textContent='No change needed.';return;}
     this.status.textContent='';
-    requestAnimationFrame(()=>this.node.scrollIntoView({block:'nearest'}));
-  }
-
-  private async buildDiff(target:Target,edit:CellEdit,allowPartial=true):Promise<HTMLElement>{
-    const node=el('div','','ft-managed-result');
-    // Show the full cell source with additions/removals marked, so the reviewer keeps the whole context.
-    const insertionOnly=!edit.delete&&edit.source===target.selected&&structuralEdit(edit);if(insertionOnly){node.dataset.insertionOnly='true';if(edit.insertBefore?.length&&!edit.insertAfter?.length)node.dataset.beforeAnchor='true';}
-    const proposedSource=edit.delete?'':replacedCell(target,edit);
-    const changes=edit.delete
-      ? target.source.split('\n').map(text=>({kind:'remove' as const,text}))
-      : insertionOnly?[]:lineDiff(target.source,proposedSource);
-    const additions=changes.filter(line=>line.kind==='add').length,removals=changes.filter(line=>line.kind==='remove').length;
-    const head=el('div','','ft-managed-result-head');
-    const count=el('span','','ft-managed-count');let changed=0;
-    if(additions){count.append(el('span',`+${additions}`,'ft-managed-add-count'));changed++;}
-    if(removals){if(additions)count.append(document.createTextNode(' '));count.append(el('span',`−${removals}`,'ft-managed-remove-count'));changed++;}
-    count.append(document.createTextNode(changed?(additions+removals===1?' line':' lines'):'No change'));
-    if(insertionOnly){const inserted=(edit.insertBefore?.length??0)+(edit.insertAfter?.length??0);count.textContent=`${inserted} inserted ${inserted===1?'cell':'cells'}`;}
-    head.append(el('strong',`Cell ${target.index+1} · ${edit.delete?'Delete cell':'Proposed change'}${target.selected!==target.source?' · replace selection':''}`),count);
-    if(target.type==='markdown')head.append(el('span','markdown','ft-managed-badge'));
-    const actions=el('div','','ft-managed-result-actions');
-    const cancel=el('button','Discard','ft-managed-small'),accept=el('button','Apply','ft-managed-small ft-managed-small-accept');
-    accept.setAttribute('aria-label',`Apply change to cell ${target.index+1}`);cancel.setAttribute('aria-label',`Discard change to cell ${target.index+1}`);
-    accept.dataset.managedAccept=target.id;cancel.dataset.managedDiscard=target.id;cancel.type=accept.type='button';
-    cancel.addEventListener('click',()=>this.cancelCell(target));accept.addEventListener('click',()=>this.acceptCell(target));
-    actions.append(cancel,accept);
-    if(allowPartial&&!(this.task?.stages.length&&this.task.activeStage>=0))head.append(actions);
-    node.append(head);
-    const diff=el('div','','ft-managed-diff');
-    let oldLines:HTMLElement[]|undefined,newLines:HTMLElement[]|undefined;
-    if(this.options.highlighter&&changes.length){[oldLines,newLines]=await Promise.all([this.options.highlighter.lines(target.source,target),this.options.highlighter.lines(proposedSource,target)]);}
-    renderLineReview(diff,changes,oldLines,newLines);
-    if(!insertionOnly)node.append(diff);
-    if(structuralEdit(edit)){
-      node.dataset.structural='true';
-      const note=el('p','Structural Apply finishes this Ask. Reopen Ask to capture the updated cells for another stage. Undo last Ask restores the complete operation.','ft-managed-caption');node.append(note);
-      if(edit.delete){
-        const model=this.options.panel.content.widgets.find(cell=>cell.model.id===target.id)?.model;
-        if(model){const {source,...removed}=model.toJSON(),details=el('details','','ft-cell-operation-details');details.append(el('summary','Outputs and metadata removed with this cell (retained for Undo)'));const pre=el('pre');const text=JSON.stringify(removed,null,2);pre.textContent=text.slice(0,128000)+(text.length>128000?'\nPreview truncated; Undo retains the complete cell.':'');details.append(pre);node.append(details);}
+    for(const {target,edit,view} of ready){
+      if(target.type==='markdown'&&!edit.delete&&!view.node.hasAttribute('data-insertion-only'))await this.renderedToggle(view.head,view.diff,replacedCell(target,edit),valid);
+      for(const [index,cell] of [...(edit.insertBefore??[]),...(edit.insertAfter??[])].entries()){
+        const section=view.insertion(index);if(cell.type==='markdown'&&section)await this.renderedToggle(section.node,section.code,cell.source,valid);
       }
-      for(const [key,where] of [['insertBefore','before'],['insertAfter','after']] as const){
-        for(const cell of edit[key]??[]){
-          const section=el('section','','ft-cell-operation ft-cell-operation-insert');section.append(el('strong',`Insert ${cell.type} cell ${where} Cell ${target.index+1}`));const pre=el('pre','','ft-managed-stream-code');
-          if(this.options.highlighter){const lines=await this.options.highlighter.lines(cell.source,{...target,type:cell.type});appendCodeLines(pre,lines);}else pre.textContent=cell.source;
-          section.append(pre);node.append(section);
-        }
-      }
+      if(!valid())return;
     }
-    return node;
+  }
+  private addCellActions(target:Target,view:ChangeView):void{
+    const actions=el('div','','ft-managed-result-actions'),name=`Cell ${target.index+1}`,discard=button('Discard','quiet'),apply=button('Apply','quiet','accept');
+    discard.setAttribute('aria-label',`Discard change to ${name}`);apply.setAttribute('aria-label',`Apply change to ${name}`);
+    discard.dataset.managedDiscard=target.id;apply.dataset.managedAccept=target.id;
+    discard.addEventListener('click',()=>this.cancelCell(target));apply.addEventListener('click',()=>this.acceptCell(target));
+    actions.append(discard,apply);view.head.append(actions);
+  }
+  private addDeletedDetails(target:Target,view:ChangeView):void{
+    const model=this.options.panel.content.widgets.find(cell=>cell.model.id===target.id)?.model;if(!model)return;
+    const {source,...removed}=model.toJSON(),text=JSON.stringify(removed,null,2),details=el('details','','ft-cell-operation-details');
+    details.append(el('summary','Its outputs are deleted too. Undo brings them back.'),el('pre',text.slice(0,128000)+(text.length>128000?'\nOnly the first part is shown.':'')));view.node.append(details);
   }
 
   private mountResult(target:Target,node:HTMLElement):void{
     const cell=this.options.panel.content.widgets.find(widget=>widget.model.id===target.id);if(!cell)return;
-    node.classList.add('ft-cell-proposal');
     const input=cell.node.querySelector(':scope > .jp-Cell-inputWrapper');
-    if(input&&(!node.dataset.insertionOnly||node.dataset.beforeAnchor))input.before(node);
+    if(input&&(!node.hasAttribute('data-insertion-only')||node.hasAttribute('data-before-anchor'))){if(input.previousElementSibling!==node)input.before(node);}
     else {
       const home=cell.node.querySelector(':scope > .ft-ask-home');
-      if(home)home.before(node);else cell.node.append(node);
+      if(home){if(home.previousElementSibling!==node)home.before(node);}else if(cell.node.lastElementChild!==node)cell.node.append(node);
     }
     alignToInput(cell.node,node);
     this.proposalLayout.observe(cell.node);
     this.resultNodes.set(target.index,node);
   }
 
-  private markdownProposal(parent:HTMLElement,streaming:boolean):ReturnType<typeof safeMarkdown>{
-    const section=el('section','','ft-markdown-proposal');section.setAttribute('aria-label','Rendered Markdown proposal');
-    const diff=parent.querySelector<HTMLElement>(':scope > .ft-managed-diff');
-    const raw=parent.querySelector<HTMLElement>(':scope > .ft-managed-stream-code');
-    if(raw)raw.hidden=true;
-    if(diff&&!streaming){
-      const toggle=el('button','Rendered','ft-managed-small');toggle.type='button';toggle.setAttribute('aria-pressed','false');
-      toggle.addEventListener('click',()=>{const rendered=section.hidden;section.hidden=!rendered;diff.hidden=rendered;toggle.textContent=rendered?'Diff':'Rendered';toggle.setAttribute('aria-pressed',String(rendered));});
-      parent.querySelector('.ft-managed-result-head')?.append(toggle);section.hidden=true;
-    }else if(raw&&!streaming){
-      const toggle=el('button','Show Markdown source','ft-managed-small');toggle.type='button';
-      toggle.addEventListener('click',()=>{const showSource=raw.hidden;section.hidden=showSource;raw.hidden=!showSource;toggle.textContent=showSource?'Show rendered Markdown':'Show Markdown source';});
-      parent.append(toggle);
-    }else section.append(el('strong',streaming?'Rendered preview · generating…':'Rendered preview','ft-managed-caption'));
-    const view=safeMarkdown(this.options.mime);section.append(view.renderer.node);parent.append(section);this.renderers.push(view.renderer);return view;
+  private async renderedToggle(head:HTMLElement,source:HTMLElement,markdown:string,valid:()=>boolean):Promise<void>{
+    const section=el('section','','ft-markdown-proposal'),live=new LiveMarkdown(this.options.mime);this.live.push(live);
+    section.hidden=true;section.setAttribute('aria-label','Formatted text');section.append(live.node);await live.render(markdown,valid);if(!valid())return;
+    const toggle=button('Formatted','quiet');toggle.setAttribute('aria-pressed','false');
+    toggle.addEventListener('click',()=>{const on=section.hidden;section.hidden=!on;source.hidden=on;toggle.setAttribute('aria-pressed',String(on));setButton(toggle,on?'Changes':'Formatted');});
+    source.after(section);head.append(toggle);
   }
 
-  private restoreResult(target:Target):void{
-    const node=this.resultNodes.get(target.index);node?.remove();this.resultNodes.delete(target.index);
+  private removeResult(index:number):void{this.resultNodes.get(index)?.remove();this.resultNodes.delete(index);}
+
+  private async renderAnswer(markdown:string,valid:()=>boolean,writing=false):Promise<void>{
+    if(!valid())return;
+    if(!this.answerView){
+      const pane=el('section','','ft-explain-pane'),md=el('div','','ft-managed-md');
+      pane.setAttribute('role','region');pane.setAttribute('aria-label',`Explanation for ${cellSetLabel(this.options.targets.map(t=>t.index))}`);
+      this.cited=[];
+      this.explainCarousel=new ExplainCarousel(cell=>void this.openExplanationSummary(cell));
+      this.answerView=new LiveMarkdown(this.options.mime,node=>this.linkCellTokens(node));this.live.push(this.answerView);
+      md.append(this.answerView.node);this.citeBar.replaceChildren();this.citeBar.hidden=true;pane.append(this.explainCarousel.node,md,this.citeBar);this.attachExplanation(pane);
+    }
+    this.explanationPane?.toggleAttribute('data-streaming',writing);this.explanationPane?.setAttribute('aria-busy',String(writing));
+    const parsed=parseExplainSummaries(markdown);
+    await this.answerView.render(parsed.body,valid);if(!valid())return;
+    if(parsed.summaries.size)this.showExplainSummaries(parsed.summaries,parsed.body);
+    if(!writing){
+      this.stream?.close();this.stream=undefined;this.answer=parsed.body;
+      const summaries=parsed.summaries.size?parsed.summaries:new Map<number,string>();
+      this.showExplainSummaries(summaries,parsed.body,true);
+      this.renderCitationBar();
+    }
   }
-
-  private async renderAnswer(markdown:string,version:number,streaming=false,active=()=>true):Promise<void>{
-    if(!active())return;
-    const position=this.explanationLayout?.position();
-    if(!streaming)this.clearResults();
-    const notebook=this.options.panel.content;
-    const target=this.options.targets.at(-1)!;
-    const node=el('section','','ft-managed-result ft-managed-insight ft-explain-pane');
-    node.setAttribute('role','region');node.setAttribute('aria-label',`Explanation for ${cellSetLabel(this.options.targets.map(t=>t.index))}`);
-    if(streaming){node.dataset.streaming='true';node.setAttribute('aria-busy','true');}
-    const head=el('div','','ft-managed-result-head ft-explain-toolbar');
-    head.append(el('strong',streaming?'Generating explanation…':'Explanation'));
-    if(!streaming){
-      const actions=el('div','','ft-managed-result-actions ft-managed-actions-subtle');
-      const copy=el('button','','ft-managed-small'),copyLabel=el('span','Copy');copy.type='button';copy.append(copyIcon.element({height:'16px',width:'16px'}),copyLabel);
-      copy.addEventListener('click',()=>{if(!navigator.clipboard){this.status.textContent='Select the explanation text to copy.';return;}void navigator.clipboard.writeText(markdown).then(()=>{copyLabel.textContent='Copied';}).catch(()=>{this.status.textContent='Copy unavailable. Select the explanation text to copy.';});});
-      actions.append(copy);head.append(actions);
+  private showExplainSummaries(summaries:Map<number,string>,body:string|undefined,ensure=false):void{
+    if(ensure){
+      for(const target of this.options.targets){const cell=target.index+1;if(!summaries.has(cell)){const sentence=summarySentenceForCell(body??'',cell);if(sentence)summaries.set(cell,sentence);}}
     }
-    node.append(head);
-    const md=el('div','','ft-managed-md');md.setAttribute('aria-label','Explanation text');node.append(md);
-
-    this.attachExplanation(node);
-    if(position!==undefined)this.explanationLayout?.restore(position);
-    const view=safeMarkdown(this.options.mime);this.renderers.push(view.renderer);md.append(view.renderer.node);
-    if(streaming)this.streamMarkdown=view;else this.answer=markdown;
-    await view.render(markdown);
-    if(!active()||this.disposed||version!==this.generation||this.abort?.signal.aborted)return;
-    this.linkCellTokens(md);
-    if(position!==undefined)this.explanationLayout?.restore(position);
-    if(!this.disposed&&version===this.generation){
-      this.updateActions();
-    }
+    this.explainSummaries=new Map(summaries);
+    if(!this.explainCarousel)return;
+    this.explainCarousel.update(explanationEntries(summaries,this.options.targets.map(target=>target.index+1)));
+  }
+  private async openExplanationSummary(cell:number):Promise<void>{
+    const source=this.explanationSources.get(cell-1);
+    if(source){await this.showExplanationInNotebook(source);return;}
+    const target=this.options.panel.content.widgets[cell-1];if(target)await this.showCell(target.model.id);
+  }
+  private renderCitationBar():void{
+    this.citeBar.replaceChildren();this.citeBar.hidden=true;
+    if(isCompact())return;
+    const sources=[...new Set(this.cited)].map(index=>this.explanationSources.get(index-1)).filter((item):item is ExplanationSource=>!!item).sort((a,b)=>a.index-b.index);
+    this.citeBar.replaceChildren(...sources.map(source=>{
+      const link=button(`Cell ${source.index+1}`,'quiet',undefined,'ft-cite-link');
+      link.onclick=()=>void this.showExplanationInNotebook(source);return link;
+    }));
+    this.citeBar.hidden=!sources.length;
+  }
+  private async copyAnswer():Promise<void>{
+    try{await navigator.clipboard.writeText(this.answer??'');setButton(this.copyButton,'Copied','accept');window.setTimeout(()=>setButton(this.copyButton,'Copy','copy'),1500);}
+    catch{this.status.textContent='Could not copy. Select the text instead.';}
   }
 
   private cellLink(index:number):HTMLButtonElement {
     const link=el('button',`Cell ${index}`,'ft-explain-cell-link');link.type='button';link.dataset.cellIndex=String(index);link.setAttribute('aria-label',`Go to cell ${index}`);
     const source=this.explanationSources.get(index-1);
-    if(!source){link.disabled=true;link.title='Cell was not included in this request context';link.setAttribute('aria-label',`Cell ${index} unavailable in request context`);return link;}
-    link.dataset.cellId=source.id;link.title='Show original cell in notebook';
+    if(!source){link.disabled=true;link.title='FlowType did not read this cell';link.setAttribute('aria-label',`Cell ${index}, not read`);return link;}
+    link.dataset.cellId=source.id;link.title='Go to this cell';
+    if(!this.cited.includes(index))this.cited.push(index);
     link.addEventListener('click',()=>void this.showExplanationInNotebook(source));return link;
   }
   private linkCellTokens(container:HTMLElement):void{
@@ -944,26 +1309,76 @@ Generate only the current stage and propose edits for the editable selected cell
       if(last){fragment.append(text.slice(last));node.replaceWith(fragment);}
     }
   }
-  private pulseCell(target:Target):void {
-    const cell=this.options.panel.content.widgets[target.index];if(!cell)return;
-    const node=cell.node,previous=this.cellPulseTimers.get(node);if(previous)window.clearTimeout(previous);
-    node.classList.remove('ft-cell-changed');void node.offsetWidth;node.classList.add('ft-cell-changed');
-    const timer=window.setTimeout(()=>{node.classList.remove('ft-cell-changed');this.cellPulseTimers.delete(node);},2200);
-    this.cellPulseTimers.set(node,timer);
+  /** One ring, once, on a cell that changed or was just reached. */
+  private ring(node:HTMLElement,name:'ft-cell-changed'|'ft-explain-cell-focused'):void {
+    const running=this.rings.get(node);if(running){window.clearTimeout(running.timer);node.classList.remove(running.name);void node.offsetWidth;}
+    node.classList.add(name);
+    this.rings.set(node,{name,timer:window.setTimeout(()=>{node.classList.remove(name);this.rings.delete(node);},950)});
+  }
+  private setVisiting(value:boolean):void{
+    this.node.dataset.visiting=String(value);this.backToExplanation.hidden=true;
+    if(!value){this.citationBar.hidden=true;this.citationNote.hidden=true;this.citationAt=undefined;}
+    else this.renderCitationVisit();
+  }
+  private renderCitationVisit():void{
+    const visit=this.citationAt;if(!visit)return;
+    const source=visit.sources[visit.index],total=visit.sources.length;
+    this.citationBar.hidden=false;
+    this.citationTitle.textContent=`Cell ${source.index+1}`;
+    this.citationMeta.textContent=isCompact()?`Citation ${visit.index+1} of ${total}`:'';
+    this.citationMeta.hidden=!isCompact();
+    this.citationLabel.textContent=`Citation ${visit.index+1} of ${total}`;
+    this.citationNav.hidden=total<2;
+    this.citationDots.hidden=total<2;
+    this.citationDots.replaceChildren(...visit.sources.map((item,index)=>{
+      const control=el('button');control.type='button';control.className='ft-cdot';control.setAttribute('aria-label',`Show summary for Cell ${item.index+1}`);control.setAttribute('aria-current',String(index===visit.index));
+      control.append(el('i'));control.addEventListener('click',()=>{if(index!==visit.index)void this.showExplanationInNotebook(item);});return control;
+    }));
+    const summary=this.explainSummaries.get(source.index+1)??summarySentenceForCell(this.answer??'',source.index+1);
+    const text=el('span',summary??`No summary is available for Cell ${source.index+1}.`);if(summary)text.textContent=`Summary: ${summary}`;
+    this.citationNote.replaceChildren(icon('jump'),text);this.citationNote.hidden=false;
+  }
+  private stepCitation(direction:-1|1):void{
+    const visit=this.citationAt;if(!visit||visit.sources.length<2||this.returning)return;
+    const next=(visit.index+direction+visit.sources.length)%visit.sources.length;
+    void this.showExplanationInNotebook(visit.sources[next]);
+  }
+  private async goToCell(id:string):Promise<void>{
+    if(this.intent==='edit'){
+      const entry=[...this.pending.values()].find(item=>item.target.id===id);
+      if(entry){this.showChangeVisit(entry.target.index);return;}
+    }
+    const source=this.intent==='explain'?[...this.explanationSources.values()].find(item=>item.id===id):undefined;
+    if(source)await this.showExplanationInNotebook(source);else await this.showCell(id);
   }
   private async showExplanationInNotebook(source:ExplanationSource):Promise<void>{
     if(this.disposed||this.returning)return;
     const workspace=this.explanationLayout;
-    if(!workspace){await this.highlightCell(source.id,false);return;}
+    if(!workspace){await this.showCell(source.id);return;}
     const notebook=this.options.panel.content;
-    if(!notebook.widgets.some(cell=>cell.model.id===source.id)){this.status.textContent='Referenced cell is no longer available.';return;}
+    if(!notebook.widgets.some(cell=>cell.model.id===source.id)){this.status.textContent='This cell is no longer in the notebook.';return;}
     const viewport=notebook.outerNode.getBoundingClientRect();
     const anchor=notebook.widgets.find(cell=>{const rect=cell.node.getBoundingClientRect();return cell.node.isConnected&&rect.bottom>viewport.top&&rect.top<viewport.bottom;});
     this.explanationReturn??={offset:notebook.outerNode.scrollTop,left:notebook.outerNode.scrollLeft,anchor:anchor?.model.id,delta:anchor?anchor.node.getBoundingClientRect().top-viewport.top:0,answerTop:workspace.position(),cardTop:this.floating?.node.querySelector('.ft-ask-window-body')?.scrollTop??0,source};
-    this.backToExplanation.hidden=false;
-    await this.highlightCell(source.id,false);
+    const point=this.explanationReturn;
+    if(point.previousActive===undefined){
+      point.previousActive=notebook.activeCellIndex;
+      point.previousSelection=notebook.widgets.flatMap((cell,index)=>notebook.isSelectedOrActive(cell)?[index]:[]);
+    }
+    const cited=this.citationAt?.sources?.length?[...this.citationAt.sources]:[...new Set(this.cited)].map(index=>this.explanationSources.get(index-1)).filter((item):item is ExplanationSource=>!!item);
+    if(!cited.some(item=>item.index===source.index))cited.push(source);
+    cited.sort((a,b)=>a.index-b.index);
+    this.citationAt={sources:cited,index:Math.max(0,cited.findIndex(item=>item.index===source.index))};
+    const citedIndex=notebook.widgets.findIndex(cell=>cell.model.id===source.id);
+    if(citedIndex>=0){
+      const citedCell=notebook.widgets[citedIndex];
+      if(this.floating?.home&&this.floating.home.parentElement!==citedCell.node)citedCell.node.append(this.floating.home);
+      notebook.activeCellIndex=citedIndex;notebook.deselectAll();
+    }
+    this.setVisiting(true);
+    await this.showCell(source.id);
     if(this.disposed||this.intent!=='explain'||this.explanationLayout!==workspace)return;
-    this.floating?.update('Explain','Viewing referenced cell');
+    this.floating?.update();
     const body=this.floating?.node.querySelector('.ft-ask-window-body');if(body)body.scrollTop=0;
   }
 
@@ -973,11 +1388,17 @@ Generate only the current stage and propose edits for the editable selected cell
     this.returning=true;this.backToExplanation.disabled=true;
     try{
       const notebook=this.options.panel.content,index=notebook.widgets.findIndex(cell=>cell.model.id===point.anchor);
+      if(this.floating?.home&&this.homeCell&&this.floating.home.parentElement!==this.homeCell)this.homeCell.append(this.floating.home);
+      if(point.previousActive!==undefined&&notebook.widgets[point.previousActive]){
+        notebook.activeCellIndex=point.previousActive;notebook.deselectAll();
+        for(const selected of point.previousSelection??[]){const cell=notebook.widgets[selected];if(cell)notebook.select(cell);}
+        if(notebook.activeCell)notebook.select(notebook.activeCell);
+      }
       if(index>=0)await notebook.scrollToItem(index,'start');
       if(this.disposed||this.intent!=='explain'||this.explanationLayout!==workspace)return;
       notebook.outerNode.scrollTop=point.offset;notebook.outerNode.scrollLeft=point.left;
-      this.backToExplanation.hidden=true;
-      this.floating?.update('Explain','Explanation ready');
+      this.setVisiting(false);
+      this.floating?.update();
       // Let card placement and virtualized cell measurements settle before applying the anchor delta.
       for(let pass=0;pass<3;pass++){
         await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
@@ -986,32 +1407,23 @@ Generate only the current stage and propose edits for the editable selected cell
         if(cell?.node.isConnected){const delta=cell.node.getBoundingClientRect().top-notebook.outerNode.getBoundingClientRect().top-point.delta;if(Math.abs(delta)>1)notebook.outerNode.scrollTop+=delta;}
       }
       workspace.restore(point.answerTop);
-      this.explanationReturn=undefined;
+      this.explanationReturn=undefined;this.citationAt=undefined;
       const body=this.floating?.node.querySelector('.ft-ask-window-body');if(body)body.scrollTop=point.cardTop;
-    }catch{if(!this.disposed&&this.intent==='explain'&&this.explanationLayout===workspace){this.status.textContent='The original position is no longer available. Return to the selected cells.';this.backToExplanation.hidden=false;}}
+    }catch{if(!this.disposed&&this.intent==='explain'&&this.explanationLayout===workspace){this.status.textContent='That position is gone. Go back to the selected cells.';this.setVisiting(true);}}
     finally{this.returning=false;if(!this.disposed)this.backToExplanation.disabled=false;}
   }
 
-  private async highlightCell(id:string,activate=true):Promise<void>{
-    const notebook=this.options.panel.content,cell=notebook.widgets.find(c=>c.model.id===id);
-    if(!cell){this.status.textContent='This cell is no longer available. Reopen Explain for the current selection.';return;}
-    if(this.highlightTimer)window.clearTimeout(this.highlightTimer);
-    for(const c of notebook.widgets)c.node.classList.remove('ft-explain-cell-focused');
-    const index=notebook.widgets.indexOf(cell);if(activate)notebook.activeCellIndex=index;
-    try{await notebook.scrollToItem(index,'center');}catch{/* Keep the reference usable if the view is being closed. */}
-    if(this.disposed)return;
-    cell.node.classList.add('ft-explain-cell-focused');
-    this.highlightTimer=window.setTimeout(()=>{cell.node.classList.remove('ft-explain-cell-focused');this.highlightTimer=undefined;},2000);
+  private async showCell(id:string):Promise<void>{
+    const notebook=this.options.panel.content,index=notebook.widgets.findIndex(cell=>cell.model.id===id);
+    if(index<0){this.status.textContent='This cell is no longer in the notebook.';return;}
+    try{await notebook.scrollToItem(index,'center');}catch{/* Keep the link usable if the view is being closed. */}
+    if(!this.disposed)this.ring(notebook.widgets[index].node,'ft-explain-cell-focused');
   }
 
   private setWarnings(report?:CodeReport):void{
-    this.report=report;
-    this.acknowledgeWarnings=false;this.warningAck.checked=false;
-    if(!report||!report.warnings.length){this.warnings.hidden=true;this.warningList.replaceChildren();this.updateActions();return;}
-    this.warnings.hidden=false;this.warningList.replaceChildren();
-    for(const warning of report.warnings)this.warningList.append(el('li',warning));
-    const summary=report.summary?el('p',report.summary,'ft-managed-caption'):undefined;
-    this.warnings.replaceChildren(...(summary?[summary]:[]),this.warningList,this.warningAckLabel);
+    this.report=report;this.acknowledgeWarnings=false;this.warningAck.checked=false;
+    this.warnings.hidden=!report?.warnings.length;
+    this.warningList.replaceChildren(...(report?.warnings??[]).map(warning=>el('li',warning)));this.warningList.title=report?.summary??'';
     this.updateActions();
   }
 
@@ -1019,29 +1431,32 @@ Generate only the current stage and propose edits for the editable selected cell
     if(this.busy||this.sourceDirty)return;
     if(!this.warnings.hidden&&!this.acknowledgeWarnings)return;
     const entry=this.pending.get(target.index);if(!entry)return;
+    if(structuralEdit(entry.edit)){this.status.textContent='Structural changes are applied together.';return;}
     this.applyingCell=entry;
-    try{this.options.apply([{target:entry.target,source:entry.source,edit:entry.edit}]);}
-    catch(error){const message=error instanceof Error?error.message:'Could not apply this cell.';this.status.textContent=message;this.contextHint.hidden=true;this.contextHint.textContent=message;return;}
+    try{this.options.apply([{target:entry.target,source:entry.source,edit:entry.edit}],this.request);}
+    catch(error){const message=error instanceof Error?error.message:'Could not apply this cell.';this.status.textContent=message;return;}
     finally{this.applyingCell=undefined;}
     if(structuralEdit(entry.edit)){this.close();return;}
-    this.pulseCell(target);
+    this.ringCell(target);
     target.to=target.from+(entry.edit?.source.length??target.selected.length);target.selected=entry.source.slice(target.from,target.to);target.source=entry.source;
-    this.pending.delete(target.index);this.restoreResult(target);
+    this.pending.delete(target.index);this.removeResult(target.index);this.outcomes.set(target.id,'applied');
+    if(this.visitingIndex===target.index){this.visitingIndex=undefined;this.node.removeAttribute('data-change-visiting');this.reviewSignature='';}
     if(this.pending.size===0){
       if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){
-        try{this.task=applyStage(this.task);this.renderPlan();this.status.textContent='Stage applied.';}
-        catch(error){this.status.textContent=error instanceof Error?error.message:'Could not mark the stage applied.';}
+        try{this.task=applyStage(this.task);this.renderPlan();this.status.textContent='';}
+        catch(error){this.status.textContent=error instanceof Error?error.message:'Could not finish this step.';}
         this.updateActions();
       }else this.close();
     }else this.updateActions();
   }
 
   private cancelCell(target:Target):void{
-    this.pending.delete(target.index);this.restoreResult(target);
+    this.pending.delete(target.index);this.removeResult(target.index);this.outcomes.set(target.id,'discarded');
+    if(this.visitingIndex===target.index){this.visitingIndex=undefined;this.node.removeAttribute('data-change-visiting');this.reviewSignature='';}
     if(this.pending.size===0){
       if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){
-        try{this.task=discardStage(this.task);this.renderPlan();this.status.textContent='Stage discarded. Start it again when ready.';}
-        catch(error){this.status.textContent=error instanceof Error?error.message:'Could not discard the stage.';}
+        try{this.task=discardStage(this.task);this.renderPlan();this.status.textContent='Step discarded. Ask again, or stop here.';}
+        catch(error){this.status.textContent=error instanceof Error?error.message:'Could not discard this step.';}
         this.updateActions();
       }else this.close();
     }else this.updateActions();
@@ -1052,46 +1467,54 @@ Generate only the current stage and propose edits for the editable selected cell
     if(!this.pending.size)return;
     if(!this.warnings.hidden&&!this.acknowledgeWarnings)return;
     const entries=[...this.pending.values()].map(entry=>({target:entry.target,source:entry.source,edit:entry.edit}));
-    try{this.options.apply(entries);}catch(error){const message=error instanceof Error?error.message:'Could not apply the changes.';this.status.textContent=message;this.contextHint.hidden=true;this.contextHint.textContent=message;return;}
+    this.applyingAll=new Map(entries.map(entry=>[entry.target.id,entry.source]));
+    try{this.options.apply(entries,this.request);}catch(error){this.applyingAll=undefined;const message=error instanceof Error?error.message:'Could not apply the changes.';this.status.textContent=message;return;}
+    this.applyingAll=undefined;
+    for(const entry of entries){const {target,edit,source}=entry;target.to=target.from+(edit?.source.length??target.selected.length);target.selected=source.slice(target.from,target.to);target.source=source;}
     if(entries.some(entry=>structuralEdit(entry.edit))){this.close();return;}
-    for(const entry of entries)this.pulseCell(entry.target);
+    for(const entry of entries)this.ringCell(entry.target);
     if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){
       this.pending.clear();
-      for(const entry of entries)this.restoreResult(entry.target);
-      try{this.task=applyStage(this.task);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not mark the stage applied.';return;}
-      this.renderPlan();this.status.textContent='Stage applied.';this.contextHint.hidden=true;this.updateActions();
+      for(const entry of entries)this.removeResult(entry.target.index);
+      try{this.task=applyStage(this.task);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not finish this step.';return;}
+      this.renderPlan();this.status.textContent='';this.updateActions();
       requestAnimationFrame(()=>this.planNode.scrollIntoView({block:'nearest'}));
       return;
     }
     this.close();
   }
 
+  private ringCell(target:Target):void{const cell=this.options.panel.content.widgets[target.index];if(cell)this.ring(cell.node,'ft-cell-changed');}
+
   private clearResults():void{
-    this.stream?.close();this.stream=undefined;this.streamMarkdown=undefined;this.streamSources.clear();this.markdownStreams.clear();
-    this.explanationLayout?.dispose();this.explanationLayout=undefined;this.explanationPane=undefined;
-    if(this.highlightTimer)window.clearTimeout(this.highlightTimer);this.highlightTimer=undefined;
-    for(const target of [...this.resultNodes.keys()]){const targetData=this.options.targets.find(item=>item.index===target);if(targetData)this.restoreResult(targetData);}
-    this.pending.clear();this.answer=undefined;
-    for(const renderer of this.renderers)renderer.dispose();this.renderers=[];
-    this.report=undefined;this.warnings.hidden=true;this.updateActions();
+    this.companion?.cancel();
+    this.stream?.close();this.stream=undefined;this.answerView=undefined;this.changes.clear();this.written.clear();this.writing='';
+    this.cited=[];this.citationAt=undefined;this.citationBar.hidden=true;this.citationNote.hidden=true;this.node.removeAttribute('data-visiting');
+    this.explanationLayout?.dispose();this.explanationLayout=undefined;this.explanationPane=undefined;this.explainCarousel=undefined;this.explainSummaries.clear();
+    for(const index of [...this.resultNodes.keys()])this.removeResult(index);
+    this.pending.clear();this.outcomes.clear();this.answer=undefined;
+    this.visitingIndex=undefined;this.activeChange=0;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');
+    this.reviewBox.replaceChildren();this.companionBox.hidden=true;this.companionBox.replaceChildren();this.node.removeAttribute('data-companion-review');this.visitBar.hidden=true;this.visitNote.hidden=true;this.visitDots.replaceChildren();
+    for(const live of this.live)live.dispose();this.live=[];
+    this.setWarnings();
   }
 
   private async openSettings(tab:'connection'|'privacy'='connection'):Promise<void>{
-    this.closeMore();this.abort?.abort();
+    this.composer.setOptions(false);this.abort?.abort();
     const notebook=this.options.panel.content.outerNode,scroll=notebook.scrollTop;
-    try{const value=await this.options.openSettings(tab);if(this.disposed)return;if(value===true){this.dropViews();if(this.pending.size)this.clearResults();}}
-    catch(error){if(!this.disposed){const message=error instanceof Error?error.message:'Could not open FlowType Notebook settings.';this.status.textContent=message;this.contextHint.hidden=true;this.contextHint.textContent=message;}}
+    try{const value=await this.options.openSettings(tab);if(this.disposed)return;if(value===true){this.clearFailure();this.dropViews();if(this.pending.size)this.clearResults();}}
+    catch(error){if(!this.disposed){const message=error instanceof Error?error.message:'Could not open settings.';this.status.textContent=message;}}
     if(this.disposed)return;
-    this.refreshMeta();this.prompt.focus({preventScroll:true});requestAnimationFrame(()=>{notebook.scrollTop=scroll;});
+    this.refreshMeta();this.updateActions();this.prompt.focus({preventScroll:true});requestAnimationFrame(()=>{notebook.scrollTop=scroll;});
   }
 
   private escape=(event:KeyboardEvent):void=>{
     const action=askKeyAction(event);if(!action||this.disposed)return;
     if(document.querySelector('.ft-select-options:not([hidden]),.ft-skill-popup:popover-open,.jp-Dialog'))return;
-    if(action==='close'&&!this.morePanel.hidden){event.preventDefault();event.stopImmediatePropagation();this.closeMore();this.more.focus();return;}
     const active=document.activeElement;
-    const inFlowType=this.phoneActions.contains(active)||this.node.contains(active)||!!this.floating?.node.contains(active)||!!this.navigation?.node.contains(active)||!!this.explanationPane?.contains(active)||[...this.resultNodes.values()].some(node=>node.contains(active));
-    if(!inFlowType)return;
+    const inside=this.composer.actions.contains(active)||this.node.contains(active)||!!this.floating?.node.contains(active)||[...this.resultNodes.values()].some(node=>node.contains(active));
+    if(!inside)return;
+    if(action==='close'&&this.composer.optionsOpen){event.preventDefault();event.stopImmediatePropagation();this.composer.setOptions(false);this.composer.more.focus();return;}
     if(action==='close'&&document.querySelector('.jp-GhostText,.ft-inline-edit:not([hidden])'))return;
     event.preventDefault();event.stopImmediatePropagation();
     if(action==='close')this.dismiss();else if(action==='generate')void this.run();else this.acceptAll();
@@ -1104,32 +1527,14 @@ Generate only the current stage and propose edits for the editable selected cell
     try{await notebook.scrollToItem(index,'end');}catch{return;}
     if(this.disposed)return;
     this.floating?.open();
-    this.node.scrollIntoView({block:this.phoneLayout?'start':'nearest'});this.prompt.focus({preventScroll:true});this.navigation?.update();
+    this.node.scrollIntoView({block:isCompact()?'start':'nearest'});this.prompt.focus({preventScroll:true});
   }
 
-  private placeCellNavigation():void {
-    const explain=this.intent==='explain';
-    this.targetScope.hidden=explain;
-    if(!this.navigation)return;
-    this.cellScopes.append(this.navigation.inlineNode);
-    this.navigation.update();
-  }
-
-  private navigationCells():NavigationCell[]{
-    const widgets=this.options.panel.content.widgets,ids=new Set<string>();
-    if(this.intent==='explain'){
-      for(const target of this.options.targets)ids.add(target.id);
-      for(const link of this.explanationPane?.querySelectorAll<HTMLElement>('[data-cell-id]')??[])if(link.dataset.cellId)ids.add(link.dataset.cellId);
-    }else for(const entry of this.pending.values())ids.add(entry.target.id);
-    return widgets.flatMap((cell,index)=>ids.has(cell.model.id)?[{id:cell.model.id,label:`Cell ${index+1}`,node:cell.node}]:[]);
-  }
-
-  launch():void{
-    if(this.disposed||this.frameApplied)return;
-    this.frameApplied=true;
+  launch(intent:'edit'|'explain'='edit'):void{
+    if(this.disposed||this.launched)return;
     const closed=()=>this.dispose();this.options.panel.disposed.connect(closed);this.sourceCleanups.push(()=>this.options.panel.disposed.disconnect(closed));
     const indexes=this.options.targets.map(target=>target.index);
-    for(const target of this.options.targets){const model=this.options.panel.content.widgets[target.index]?.model.sharedModel;if(!model)continue;const changed=()=>{const source=model.getSource();if(source===target.source||(this.applyingCell?.target===target&&source===this.applyingCell.source))return;this.sourceDirty=true;if(this.answer||this.pending.size){this.status.textContent=`Source changed in cell ${target.index+1} · regenerate to refresh`;this.updateActions();}};model.changed.connect(changed);this.sourceCleanups.push(()=>model.changed.disconnect(changed));}
+    for(const target of this.options.targets){const widget=this.options.panel.content.widgets[target.index],model=widget?.model.sharedModel;if(!model)continue;const changed=()=>{const source=model.getSource();if(source===target.source||(this.applyingCell?.target===target&&source===this.applyingCell.source)||this.applyingAll?.get(target.id)===source)return;this.sourceDirty=true;if(this.answer||this.pending.size){this.staleTitle.textContent=`Cell ${target.index+1} changed`;this.refreshRecovery();this.updateActions();}};model.changed.connect(changed);this.sourceCleanups.push(()=>model.changed.disconnect(changed));if(widget?.model.type==='code'){const outputs=(widget.model as ICodeCellModel).outputs;const outputsChanged=()=>{if(!this.disposed)this.refreshErrorHint();};outputs.changed.connect(outputsChanged);outputs.stateChanged.connect(outputsChanged);this.sourceCleanups.push(()=>{outputs.changed.disconnect(outputsChanged);outputs.stateChanged.disconnect(outputsChanged);});}}
     const groups=selectionGroups(indexes);
     for(const group of groups){
       const first=group[0],last=group.at(-1)!;
@@ -1138,25 +1543,28 @@ Generate only the current stage and propose edits for the editable selected cell
       this.options.panel.content.widgets[last]?.node.classList.add('ft-managed-end');
     }
     const last=this.options.panel.content.widgets[indexes.at(-1)!]?.node;
+    this.homeCell=last;
     last?.append(this.node);
     this.floating=new FloatingAsk(this.options.panel.node,this.node,()=>void this.returnToAsk());
-    this.navigation=new NotebookNavigation({panel:this.options.panel.node,composer:this.node,floatingComposer:true,state:()=>({mode:this.intent==='explain'?'Explain':'Ask',cells:this.navigationCells(),busy:this.busy,status:this.status.textContent||(this.task?.checkpoint?'Needs answer':this.pending.size?'Ready for review':this.answer?'Ready':this.task?.stages.length?stageLabel(this.task):''),active:!this.disposed}),jump:async cell=>{if(this.intent==='explain'){const source=[...this.explanationSources.values()].find(source=>source.id===cell.id);if(source)await this.showExplanationInNotebook(source);}else await this.highlightCell(cell.id,false);},stop:()=>this.abort?.abort(),open:()=>void this.returnToAsk()});
-    this.placeCellNavigation();
+    this.floating.setReturnLabel(`Go to Cell ${last ? this.options.targets.at(-1)!.index+1 : this.options.targets[0].index+1}`);
+    this.includeOutputs.checked=this.options.includeOutputs?.()??false;this.paintOutputs();
+    if(intent!==this.intent)this.setIntent(intent);
+    this.launched=true;
     this.floating.open();
-    this.refreshTaskCard();
+    this.updateActions();
     this.prompt.focus({preventScroll:true});this.refreshMeta();
     requestAnimationFrame(()=>this.node.scrollIntoView({block:'nearest'}));
   }
 
   dispose():void{
-    if(this.disposed)return;this.disposed=true;this.statusObserver.disconnect();this.proposalLayout.disconnect();this.navigation?.dispose();this.floating?.dispose();this.taskProgress.clear();this.generation++;this.dropViews();this.guidanceMenu.dispose();this.contextPicker.dispose();this.phoneModeMenu.dispose();window.removeEventListener('resize',this.arrangeExtras);document.removeEventListener('pointerdown',this.outsideMore,true);
+    if(this.disposed)return;this.disposed=true;this.statusObserver.disconnect();this.proposalLayout.disconnect();this.floating?.dispose();this.taskProgress.clear();this.generation++;this.dropViews();this.guidanceMenu.dispose();this.contextPicker.dispose();this.composer.dispose();
     this.abort?.abort();this.abort=undefined;
     for(const cleanup of this.sourceCleanups)cleanup();this.sourceCleanups=[];
     document.removeEventListener('keydown',this.escape,true);
     this.clearResults();
-    for(const target of this.options.targets){const node=this.options.panel.content.widgets.find(cell=>cell.model.id===target.id)?.node;if(!node)continue;node.classList.remove('ft-managed-cell','ft-managed-start','ft-managed-end','ft-managed-resulting');}
-    for(const timer of this.cellPulseTimers.values())window.clearTimeout(timer);this.cellPulseTimers.clear();
-    this.planNode.remove();this.node.remove();this.options.onClose?.();
+    for(const target of this.options.targets)this.options.panel.content.widgets.find(cell=>cell.model.id===target.id)?.node.classList.remove('ft-managed-cell','ft-managed-start','ft-managed-end');
+    // Let a ring that just started finish: closing after Apply is when it matters most.
+    this.node.remove();this.options.onClose?.();
   }
 
   private dismiss():void{if(this.busy)this.abort?.abort();else this.close();}

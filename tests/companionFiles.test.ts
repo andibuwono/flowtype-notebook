@@ -1,6 +1,6 @@
 import {fileScope} from '../src/FileScope';
 import {describe,expect,it,vi} from 'vitest';
-import {applyFileGroup,planFiles,type FileService} from '../src/CompanionFiles';
+import {applyFileGroup,fileHunk,planFiles,type FileService} from '../src/CompanionFiles';
 import {captureTargets} from '../src/notebookEdits';
 
 const targets=captureTargets([{id:'a',type:'code',source:'print(4)'}],[0]);
@@ -29,6 +29,14 @@ describe('companion file review',()=>{
     for(const change of [{path:'secrets.py'},{moduleSource:'def ('},{edits:[]},{packages:[{importName:'pandas',distribution:'-r other.txt'}]}]){
       expect(()=>planFiles(JSON.stringify({...output,...change}),scope,'',targets,null,new Set())).toThrow();
     }
+  });
+  it('frames one companion hunk with context and without a phantom final-newline line',()=>{
+    const fresh=fileHunk({before:'',after:'one\ntwo\nthree\nfour\n'});
+    expect(fresh).toMatchObject({added:4,removed:0,beforeLines:0,afterLines:4,startLine:1,displayStartLine:1,displayEndLine:1});
+    expect(fresh.display.map(line=>line.text)).toEqual(['one','two','three','four']);
+    const appended=fileHunk({before:'# pin\nnumpy==2\n',after:'# pin\nnumpy==2\npandas\n'});
+    expect(appended).toMatchObject({added:1,removed:0,beforeLines:2,afterLines:3,displayStartLine:2,displayEndLine:2});
+    expect(appended.display.map(line=>[line.kind,line.text])).toEqual([['same','numpy==2'],['add','pandas']]);
   });
 });
 

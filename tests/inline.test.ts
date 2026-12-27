@@ -77,7 +77,7 @@ it('preserves the timeout cue after an aborted request cleans up',async()=>{
  vi.useFakeTimers();const states:any[]=[];
  const f=fixture(async function*(request:any){await new Promise((_resolve,reject)=>request.signal.addEventListener('abort',()=>reject(new Error('abort'))));yield '';},(state:any)=>states.push(state));
  const pending=f.provider.fetch(f.request(),f.context);await vi.advanceTimersByTimeAsync(60000);await pending;
- expect(states.at(-1)).toMatchObject({phase:'error',message:'Request timed out'});f.provider.dispose();
+ expect(states.at(-1)).toMatchObject({phase:'error',message:'The suggestion took too long.'});f.provider.dispose();
 });
 
 it('keeps completion working if a host status renderer throws',async()=>{

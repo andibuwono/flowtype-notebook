@@ -1,0 +1,7 @@
+{
+  "ServerApp": {
+    "jpserver_extensions": {
+      "flowtype_notebook": true
+    }
+  }
+}

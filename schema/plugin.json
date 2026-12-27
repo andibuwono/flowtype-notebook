@@ -77,6 +77,26 @@
       "default": "",
       "title": "Model ID"
     },
+    "askModel": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200,
+      "title": "Ask and Explain model override",
+      "description": "Optional model ID for Ask and Explain. Leave empty to use the connection model."
+    },
+    "inlineModel": {
+      "type": "string",
+      "default": "",
+      "maxLength": 200,
+      "title": "Inline model override",
+      "description": "Optional model ID for typing suggestions. Leave empty to use the connection model."
+    },
+    "includeOutputs": {
+      "type": "boolean",
+      "default": false,
+      "title": "Include outputs and errors by default",
+      "description": "Default for sending selected cell outputs and errors with Ask."
+    },
     "headers": {
       "type": "object",
       "default": {},
@@ -135,7 +155,7 @@
     "kernelHints": {
       "type": "boolean",
       "default": false,
-      "title": "Share current kernel member names with Ask and Explain"
+      "title": "Use current kernel member names with Ask and Explain"
     },
     "neighborCells": {
       "type": "boolean",
@@ -321,6 +341,20 @@
           "model": {
             "type": "string"
           },
+          "askModel": {
+            "type": "string",
+            "maxLength": 200,
+            "default": "",
+            "title": "Ask and Explain model override",
+            "description": "Optional model ID for Ask and Explain. Leave empty to use the connection model."
+          },
+          "inlineModel": {
+            "type": "string",
+            "maxLength": 200,
+            "default": "",
+            "title": "Inline model override",
+            "description": "Optional model ID for typing suggestions. Leave empty to use the connection model."
+          },
           "headers": {
             "type": "object",
             "additionalProperties": {
@@ -410,7 +444,12 @@
           "kernelHints": {
             "type": "boolean",
             "default": false,
-            "title": "Share current kernel member names with Ask and Explain"
+            "title": "Use current kernel member names with Ask and Explain"
+          },
+          "includeOutputs": {
+            "type": "boolean",
+            "default": false,
+            "title": "Include outputs and errors by default"
           },
           "neighborCells": {
             "type": "boolean",

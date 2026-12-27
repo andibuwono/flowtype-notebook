@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022", "module": "ES2022", "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"], "strict": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"], "strict": true, "resolveJsonModule": true,
     "skipLibCheck": true, "declaration": true, "outDir": "lib", "rootDir": "src"
   },
   "include": ["src/**/*.ts"]

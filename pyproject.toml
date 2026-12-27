@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flowtype-notebook"
-version = "0.1.5"
+version = "0.2.0"
 description = "Frontend-only inline notebook suggestions and selection edits"
 readme = "README.md"
 license = "MIT"
@@ -23,7 +23,7 @@ classifiers = [
   "Topic :: Text Editors",
 ]
 requires-python = ">=3.10"
-dependencies = ["jupyterlab>=4.4,<5"]
+dependencies = ["jupyterlab>=4.4,<5", "cryptography>=41"]
 
 # Use broadly supported SPDX-capable metadata for PyPI/Twine tooling.
 [tool.hatch.build.targets.wheel]
@@ -33,11 +33,12 @@ packages = ["flowtype_notebook"]
 [tool.hatch.build.targets.wheel.shared-data]
 "flowtype_notebook/labextension" = "share/jupyter/labextensions/flowtype-notebook"
 "install.json" = "share/jupyter/labextensions/flowtype-notebook/install.json"
+"jupyter-config/jupyter_server_config.d/flowtype_notebook.json" = "etc/jupyter/jupyter_server_config.d/flowtype_notebook.json"
 
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
 artifacts = ["flowtype_notebook/labextension/**"]
-include = ["docs/images/notebook-review.png", "src", "style", "schema", "scripts", "tests", "flowtype_notebook", "package.json", "package-lock.json", "tsconfig.json", "webpack.config.cjs", "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.json", "RELEASING.md", "DEVELOPMENT.md", "AGENTS.md", "CHANGELOG.md"]
+include = ["docs/images/notebook-review.png", "src", "style", "schema", "scripts", "tests", "flowtype_notebook", "jupyter-config", "package.json", "package-lock.json", "tsconfig.json", "webpack.config.cjs", "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.json", "RELEASING.md", "DEVELOPMENT.md", "AGENTS.md", "CHANGELOG.md"]
 exclude = ["/.mobile-server/**", "/node_modules/**", "/.venv/**", "/ui-artifacts/**", "/research/**", "**/__pycache__/**", "**/*.pyc", ".env", ".env.*"]
 
 # A clean source checkout builds the frontend. Published sdists already contain

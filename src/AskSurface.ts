@@ -9,11 +9,11 @@ export type AskActivity =
 
 export function activityLabel(event:AskActivity):string {
   switch(event.kind){
-    case 'request':return `Request ${event.attempt}/${event.limit} · Waiting for provider…`;
-    case 'read':return 'Read context from '+cellSetLabel(event.cells).toLowerCase();
-    case 'draft':return `Drafting cell ${event.index+1}…`;
-    case 'check':return event.available?`Static check · ${event.warnings} warning${event.warnings===1?'':'s'}`:'Static check unavailable for this language';
-    case 'answer':return 'Writing explanation…';
+    case 'request':return `Request ${event.attempt}/${event.limit} · Waiting for the provider`;
+    case 'read':return 'Reading '+cellSetLabel(event.cells).toLowerCase();
+    case 'draft':return `Writing cell ${event.index+1}`;
+    case 'check':return event.available?`Checked the code, ${event.warnings} ${event.warnings===1?'warning':'warnings'}`:'No code check for this language';
+    case 'answer':return 'Writing the explanation';
   }
 }
 /** Bounded host state exposed to the request builder for staged Ask. */

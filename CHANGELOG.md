@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New look for Ask, Explain, suggestions, settings and history that follows the JupyterLab theme, with separate icons for Ask and Explain.
+- Changes stream in place, line by line, in cells and in files. With several cells, apply or discard each one or all together.
+- Settings has one window with Connection, Privacy, Guidance, Usage and History. View a connection without switching to it.
+- Undo the latest change from its message, and go to a changed cell from History.
+- Phones and short screens get a compact 36px touch layout, icon-only headers, bottom-docked actions and buttons that stay in reach. The FlowType FAB and brand glyph are centered, keyboard insets only apply to focused editing, and saving a connection key returns the prompt without leaving a failure banner behind.
+- Explain is read-only with a follow-up field and a vertical per-cell summary carousel (clickable dots on phones, arrows and matching summary cards on desktop). Cited-cell jumps show the cell summary and a working citation switcher; Fix/Change actions were removed from Explain.
+- Ask change review is consistent across single-cell, multi-cell and multi-hunk files: diff in place, strip/list navigation, collapsed unchanged gaps in files, line numbers, docked Discard/Apply actions, and no duplicate diff in the mobile sheet. Single-cell/multi-cell and desktop/mobile review controls are aligned with the previews.
+- Settings Connection/Privacy/Guidance match the mobile preview: row-level Rename/Remove, full-width Add connection, Remember key/Check connection, Privacy preset editing with Reset to default, and nested Guidance skill Presets.
+- Suggestions on indented blank lines keep the right Python indentation.
+
 ## 0.1.5
 
 - Skill and preference drafts now mask private terms containing quotes and restore them in streamed responses.

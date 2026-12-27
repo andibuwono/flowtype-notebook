@@ -260,3 +260,12 @@ it('uses the verified OCTA Qwen thinking switch with Low and preserves explicit 
   expect(bodies[3]).not.toHaveProperty('enable_thinking');
   expect(bodies[3]).not.toHaveProperty('reasoning_effort');
 });
+
+it('asks OCTA for a fresh reply and leaves other providers unchanged', async () => {
+  const fetch=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({choices:[{message:{content:' ok'}}]})));
+  vi.stubGlobal('fetch',fetch);
+  await drain(new OctaProvider({...config,reasoningMode:'provider-default'}));
+  await drain(new OpenAICompatibleProvider(config));
+  expect(JSON.parse(fetch.mock.calls[0][1].body).cache).toEqual({'no-cache':true});
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty('cache');
+});

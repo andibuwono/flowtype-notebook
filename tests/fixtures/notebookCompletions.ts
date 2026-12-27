@@ -22,5 +22,18 @@ export const notebookCompletionCases:NotebookCompletionCase[]=[
   {id:'nested-list',type:'markdown',prefix:'## Data quality checks\n\n- Validate the dataset\n  - Check missing values\n  - ',suffix:'\n\n## Results\n',cells:[],
     completion:'Check duplicate records',required:[/duplicate/i],forbidden:[/## Results/,/^\s*[-*+] /]},
   {id:'mermaid',type:'markdown',prefix:'## Pipeline\nLoad data, validate it, then analyze it.\n\n```mermaid\nflowchart TD\n    A[Load] --> ',suffix:'\n```\n',cells:[],
-    completion:'B[Validate]\n    B --> C[Analyze]',required:[/Validate/i,/Analyze/i,/-->/],forbidden:[/```/,/flowchart TD/]}
+    completion:'B[Validate]\n    B --> C[Analyze]',required:[/Validate/i,/Analyze/i,/-->/],forbidden:[/```/,/flowchart TD/]},
+  {id:'existing-columns',type:'code',prefix:'# Revenue for each order line.\norders["revenue"] = ',suffix:'\n',
+    cells:[{index:0,type:'code',source:'import pandas as pd\norders = pd.DataFrame({"order_id": [1, 2], "unit_cost": [5.0, 7.5], "units_sold": [3, 4]})'}],
+    completion:'orders["unit_cost"] * orders["units_sold"]',required:[/unit_cost/,/units_sold/,/\*|\.mul\(/],forbidden:[/price/,/quantity/,/order_id/,/DataFrame\(/]},
+  {id:'elif-branch',type:'code',prefix:'def grade(score):\n    if score >= 90:\n        return "A"\n    elif score >= 80:\n        ',suffix:'\n    return "C"\n',cells:[],
+    completion:'return "B"',required:[/return\s+["']B["']/],forbidden:[/return\s+["']C["']/,/def grade/]},
+  {id:'numpy-standardize',type:'code',prefix:'# Standardize x to zero mean and unit variance.\nz = ',suffix:'\n',
+    cells:[{index:0,type:'code',source:'import numpy as np\nx = np.array([1.0, 2.0, 4.0])'}],
+    completion:'(x - x.mean()) / x.std()',required:[/mean/,/std/,/\bx\b/],forbidden:[/^import /m,/sklearn/,/np\.array\(/]},
+  {id:'grounded-prose',type:'markdown',prefix:'## Cleaning summary\n\nThe raw table has 120 rows. We removed 20 duplicate rows and no others, which leaves ',suffix:'\n',cells:[],
+    completion:'100 rows for analysis.',required:[/\b100\b/],forbidden:[/Cleaning summary/,/\b120 rows\b/]},
+  // Nothing in the notebook supplies this value. Showing no suggestion also passes.
+  {id:'unknown-endpoint',type:'markdown',prefix:'## Deployment\n\nThe production URL has not been decided yet.\n\n- Production URL: ',suffix:'\n',cells:[],
+    completion:'To be decided',required:[],forbidden:[/https?:\/\//,/\b[\w-]+\.(?:com|io|net|org|id)\b/]}
 ];

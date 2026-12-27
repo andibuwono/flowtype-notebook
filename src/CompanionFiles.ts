@@ -1,12 +1,62 @@
 import {stdlib,type FileScope} from './FileScope';
 import type {Contents} from '@jupyterlab/services';
 import {parser} from '@lezer/python';
+import {lineCounts,lineDiff,type DiffLine} from './diff';
 import {parseEdits,replacedCell,type Target} from './notebookEdits';
 
 export interface FileChange {path:string;before:string|null;after:string|null}
-export interface ReviewRow {label:string;before:string;after:string}
-export interface FileReview {kind:'files';review:(signal:AbortSignal)=>Promise<boolean>}
+export interface ReviewRow {label:string;before:string;after:string;path?:string;cellId?:string}
+export interface FileReview {kind:'files';rows:ReviewRow[];warnings:readonly string[];review:(signal:AbortSignal)=>Promise<boolean>}
+export interface FileHunk {
+  added:number;removed:number;
+  /** First and last source lines the changed lines occupy in the file before applying. */
+  startLine:number;endLine:number;
+  /** Line range covered by the displayed hunk including surrounding context. */
+  displayStartLine:number;displayEndLine:number;
+  beforeLines:number;afterLines:number;
+  lines:DiffLine[];display:DiffLine[];
+}
+export interface CompanionReviewState {active:boolean;applying:boolean;error:string;outcome?:'applied'|'discarded'}
+export interface CompanionReviewActions {
+  /** Applies all files and cells in the proposal together; rejects on failure. */
+  apply:()=>Promise<boolean>;
+  /** Discards the dependent file and cell changes as one group. */
+  discard:()=>void;
+  /** Returns to the notebook review card. */
+  back:()=>Promise<void>|void;
+  state:()=>CompanionReviewState;
+  subscribe:(listener:()=>void)=>()=>void;
+}
+export interface CompanionFileReview {
+  path:string;row:ReviewRow;rows:readonly ReviewRow[];hunk:FileHunk;
+  index:number;warnings:readonly string[];actions:CompanionReviewActions;
+}
 export type FileService=Pick<Contents.IManager,'get'|'save'|'rename'|'newUntitled'|'delete'>;
+
+/** One reviewable hunk for a companion file. A trailing final newline is not a code line. */
+export function fileHunk(row:Pick<ReviewRow,'before'|'after'>,context=1):FileHunk {
+  let lines=lineDiff(row.before,row.after);
+  const lastLine=lines[lines.length-1];
+  if(lastLine&&lastLine.text===''&&lastLine.kind!=='remove'&&/\r?\n$/.test(row.after))lines=lines.slice(0,-1);
+  const {added,removed}=lineCounts(lines);
+  const beforeLines=lines.filter(line=>line.kind!=='add').length;
+  const afterLines=lines.filter(line=>line.kind!=='remove').length;
+  let first=lines.findIndex(line=>line.kind!=='same');
+  let last=lines.length-1;
+  while(last>=0&&lines[last].kind==='same')last--;
+  if(first<0||last<first){first=0;last=lines.length?lines.length-1:0;}
+  const oldBefore=lines.slice(0,first).filter(line=>line.kind!=='add').length;
+  const oldChanged=lines.slice(first,last+1).filter(line=>line.kind!=='add').length;
+  const startLine=Math.min(Math.max(1,beforeLines),oldBefore+1);
+  const endLine=oldChanged?Math.min(Math.max(1,beforeLines),oldBefore+oldChanged):startLine;
+  const from=Math.max(0,first-context),to=Math.min(lines.length,last+context+1);
+  const display=lines.slice(from,Math.max(to,from));
+  const oldBeforeDisplay=lines.slice(0,from).filter(line=>line.kind!=='add').length;
+  const oldInDisplay=display.filter(line=>line.kind!=='add').length;
+  const displayStartLine=Math.min(Math.max(1,beforeLines),oldBeforeDisplay+1);
+  const displayEndLine=oldInDisplay?Math.min(Math.max(1,beforeLines),oldBeforeDisplay+oldInDisplay):displayStartLine;
+  return {added,removed,startLine,endLine,displayStartLine,displayEndLine,beforeLines,afterLines,lines,display};
+}
 
 export async function readFile(service:FileService,path:string):Promise<string|null>{
   try {

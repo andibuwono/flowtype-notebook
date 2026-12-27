@@ -1,4 +1,5 @@
 import type {IEditorTracker} from '@jupyterlab/fileeditor';
+import type {IRenderMimeRegistry} from '@jupyterlab/rendermime';
 import type {CodeMirrorEditor} from '@jupyterlab/codemirror';
 import type {CodeEditor} from '@jupyterlab/codeeditor';
 import {EditorView} from '@codemirror/view';
@@ -29,7 +30,7 @@ export class FileEditorCompanion {
   private ask?:AbortController;
   private tracked=new WeakSet<FileWidget>();
   constructor(tracker:IEditorTracker,private active:()=>FileWidget|undefined,private settings:()=>Settings,
-    private enabled:()=>boolean,private provider:(inline:boolean)=>CompletionProvider,private openSettings:()=>Promise<unknown>){
+    private enabled:()=>boolean,private provider:(inline:boolean)=>CompletionProvider,private openSettings:(tab?:'connection'|'privacy')=>Promise<unknown>,private openHistory:()=>Promise<unknown>,private mime?:IRenderMimeRegistry){
     tracker.widgetAdded.connect((_sender,widget)=>void this.attach(widget));
     tracker.forEach(widget=>void this.attach(widget));
   }
@@ -83,14 +84,15 @@ export class FileEditorCompanion {
     const settings=this.settings(),source=doc.toString();
     if(!source.trim()||source.trim().length<settings.minimumCharacters)return;
     const range=blankLineRange(source,pos),from=range?.from??pos,to=range?.to??pos;
+    const indent=range?source.slice(from,pos):undefined;
     const input=range?source.slice(0,from)+source.slice(to):source;
     const abort=new AbortController();this.request=abort;
     const valid=()=>this.current===widget&&path===widget.context.path&&editor.hasFocus()&&view.state.doc===doc&&view.state.selection.ranges.length===1&&view.state.selection.main.empty&&view.state.selection.main.head===pos&&!abort.signal.aborted;
     const timeout=setTimeout(()=>abort.abort(),60000);
     try{
       const provider=this.provider(true),mime=/\.sh$/i.test(path)?'text/x-sh':editor.model.mimeType;
-      const request=notebookCompletionRequest({source:input,cursor:from,type,mime,surface:'file',blankLine:!!range,before:settings.before,after:settings.after,maxTokens:settings.maxTokens,minimumOutputTokens:provider.minimumOutputTokens});
-      const candidate={source:input,cursor:from,type,mime,prefix:request.prefix,suffix:request.suffix??'',raw:'',suite:pythonSuiteAt(input,from,type,mime),urls:urlFieldValues(type,request.prefix,request.suffix??'',()=>[])};
+      const request=notebookCompletionRequest({source:input,cursor:from,type,mime,surface:'file',blankLine:!!range,indent,before:settings.before,after:settings.after,maxTokens:settings.maxTokens,minimumOutputTokens:provider.minimumOutputTokens});
+      const candidate={source:input,cursor:from,type,mime,prefix:request.prefix,suffix:request.suffix??'',raw:'',indent,suite:pythonSuiteAt(input,from,type,mime),urls:urlFieldValues(type,request.prefix,request.suffix??'',()=>[])};
       if(candidate.urls?.size===0)return;
       this.cue.update({phase:'requesting',editor});
       let last=0;
@@ -108,7 +110,7 @@ export class FileEditorCompanion {
       }
       if(valid())paint(true);
     }catch(error){
-      if(valid())this.cue.update({phase:'error',editor,message:error instanceof ProviderError?error.message:'Check the active connection'});
+      if(valid())this.cue.update({phase:'error',editor,message:error instanceof ProviderError?error.message:'Could not get a suggestion. Check the connection in Settings.'});
     }finally{
       clearTimeout(timeout);
       if(this.request===abort&&abort.signal.aborted)this.reset();
@@ -120,7 +122,7 @@ export class FileEditorCompanion {
     const abort=new AbortController();this.ask=abort;
     try{
       const {askFile}=await import('./FileEditorAsk');
-      if(!abort.signal.aborted)await askFile(widget,()=>this.current===widget,this.settings,()=>this.provider(false),abort.signal,this.settingsChanges,this.openSettings);
+      if(!abort.signal.aborted)await askFile(widget,()=>this.current===widget,this.settings,()=>this.provider(false),abort.signal,this.settingsChanges,this.openSettings,this.openHistory,this.mime);
     }finally{if(this.ask===abort)this.ask=undefined;}
   }
 }

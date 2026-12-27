@@ -34,7 +34,7 @@ async function run(o:PiAskOptions,connection:AgentConnection):Promise<AskRespons
  const requestLimit=o.purpose==='edit'?Math.max(0,Math.min(PI_MAX_REQUESTS,o.maxRequests??PI_MAX_REQUESTS)):1;
  const toolLimit=o.purpose==='edit'?Math.max(0,Math.min(PI_MAX_TOOLS,o.maxTools??PI_MAX_TOOLS)):1;
  const step=(event:AskActivity)=>{if(o.onStep)o.onStep(event);else o.onProgress?.(activityLabel(event));};
- const checkDraft=async(value:CellEdit[])=>{const key=JSON.stringify(value);if(key!==checkedDraft){o.onProgress?.('Checking code…');checkedReport=await o.checkCode(value);check();checkedDraft=key;}const report=checkedReport!;step({kind:'check',available:!/unavailable|skipped/i.test(report.summary),warnings:report.warnings.length});return report;};
+ const checkDraft=async(value:CellEdit[])=>{const key=JSON.stringify(value);if(key!==checkedDraft){o.onProgress?.('Checking the code');checkedReport=await o.checkCode(value);check();checkedDraft=key;}const report=checkedReport!;step({kind:'check',available:!/unavailable|skipped/i.test(report.summary),warnings:report.warnings.length});return report;};
  const tools:AgentTool[]=o.purpose==='edit'?[
   {name:'read_cells',label:'Read notebook cells',description:'Read 1–4 allowed notebook cells by one-based number within the remaining context budget. Supplied source does not need to be read again. No outputs or execution.',parameters:{type:'object',properties:{cells:{type:'array',minItems:1,maxItems:4,uniqueItems:true,items:{type:'integer',minimum:1}}},required:['cells'],additionalProperties:false},execute:async(_id,value)=>{check();const rows=args(value).cells;if(!Array.isArray(rows)||!rows.every(n=>Number.isInteger(n)&&n>=1)||rows.length>4)throw new Error('Invalid cell numbers.');return retrieve(o.readCells(rows,budget()));}},
   {name:'lookup_library',label:'Find library definitions',description:'Search the user-configured local source index. No filesystem access beyond that index.',parameters:{type:'object',properties:{query:{type:'string',minLength:1,maxLength:300}},required:['query'],additionalProperties:false},execute:async(_id,value)=>{check();const query=args(value).query;if(typeof query!=='string')throw new Error('Invalid query.');return retrieve(o.lookupLibrary(query,budget()));}}
@@ -61,14 +61,14 @@ async function run(o:PiAskOptions,connection:AgentConnection):Promise<AskRespons
  const guardedTools=tools.map(tool=>({...tool,execute:async(...call:Parameters<AgentTool['execute']>)=>{
   const [id,value]=call;
   check();if(++toolsUsed>toolLimit||result)throw new PiResultError('Pi tool limit reached; nothing was applied.');
-  await connection.authorizeTool?.(id,tool.name,value);executed.add(id);check();o.onTool?.(tool.name);o.onProgress?.(tool.label+'…');
+  await connection.authorizeTool?.(id,tool.name,value);executed.add(id);check();o.onTool?.(tool.name);o.onProgress?.(tool.label);
   const key=tool.name+':'+JSON.stringify(value);let reply:Awaited<ReturnType<AgentTool['execute']>>;
   if(seen.has(key)&&!['propose_edits','finish_answer'].includes(tool.name)){
    stalled=++repeats>=2;reply=content({alreadyProvided:true,instruction:'Use the earlier result. Choose a different missing dependency or finish with a proposal.'});
   }else{
    seen.add(key);
    try{reply=await tool.execute(...call);}
-   catch{check();const failure=connection.failure?.();if(failure)throw failure;failures++;lastToolFailure=tool.label+' could not satisfy the selected targets or remaining context.';o.onProgress?.(lastToolFailure);reply=content({error:lastToolFailure,instruction:'Correct the arguments using the declared schema, preserve the selected IDs, or finish a valid proposal using supplied source.',contextCharactersLeft:budget()});}
+   catch{check();const failure=connection.failure?.();if(failure)throw failure;failures++;lastToolFailure=tool.label+' could not finish with the selected cells.';o.onProgress?.(lastToolFailure);reply=content({error:tool.label+' could not satisfy the selected targets or remaining context.',instruction:'Correct the arguments using the declared schema, preserve the selected IDs, or finish a valid proposal using supplied source.',contextCharactersLeft:budget()});}
   }
   check();o.onActivity?.();connection.recordToolResult?.(id,reply.content);return reply;
  }}));
@@ -94,9 +94,9 @@ async function run(o:PiAskOptions,connection:AgentConnection):Promise<AskRespons
     await connection.authorizeTool?.(call.id,call.name,call.arguments);check();
     executed.add(call.id);toolsUsed++;failures++;
     const tool=tools.find(tool=>tool.name===call.name);
-    lastToolFailure=(tool?.label??'Unknown tool')+' · invalid arguments';
-    o.onProgress?.(lastToolFailure+(failures<2&&calls<requestLimit?' · requesting correction…':''));
-    row.content=content({error:lastToolFailure,instruction:'Use a declared tool and its exact schema. read_cells accepts 1–4 cell numbers; only declared editable IDs may change. Use supplied notebookMarkdown first. Do not repeat an invalid call.',contextCharactersLeft:budget()}).content;
+    lastToolFailure=(tool?.label??'Unknown tool')+' got input it cannot use.';
+    o.onProgress?.(lastToolFailure+(failures<2&&calls<requestLimit?' Asking for a correction.':''));
+    row.content=content({error:(tool?.label??'Unknown tool')+' · invalid arguments',instruction:'Use a declared tool and its exact schema. read_cells accepts 1–4 cell numbers; only declared editable IDs may change. Use supplied notebookMarkdown first. Do not repeat an invalid call.',contextCharactersLeft:budget()}).content;
     connection.recordToolResult?.(call.id,row.content);
    }
    if(result||plan||clarification||++turns>=requestLimit||toolFailed||stalled||failures>=2||toolsUsed>=toolLimit)return {action:'end'};

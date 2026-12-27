@@ -1,7 +1,9 @@
 import {notebookCompletionRequest} from './completion/NotebookCompletionRequest';
-import {fitInline,inlineSyntax,pythonSuiteAt,fitPythonSuite,fitPythonSubscript,urlFieldValues} from './completion/InlineQuality';
+import {fitInline,inlineSyntax,pythonSuiteAt,fitPythonSuite,fitPythonSubscript,restoreBlankIndent,urlFieldValues} from './completion/InlineQuality';
 import { captureNotebookContext } from './NotebookContextCapture';
 import { blankLineRange } from './completion/AutomaticTrigger';
+import {AUTO_EDIT_INSTRUCTIONS,EDIT_OPEN,editableRegion,parseAutomaticSuggestion} from './completion/AutomaticEdit';
+import {fencedBodyRegion} from './completion/MarkdownContext';
 import type {CodeMirrorEditor} from '@jupyterlab/codemirror';
 import type { CodeEditor } from '@jupyterlab/codeeditor';
 import type { Cell } from '@jupyterlab/cells';
@@ -16,12 +18,17 @@ import type { IDisposable } from '@lumino/disposable';
 
 interface InlineCandidateContext {
   raw:string; type:string; suffix:string; prefix:string; source:string; cursor:number; mime:string;
-  urls?:Set<string>; suite?:ReturnType<typeof pythonSuiteAt>;
+  /** Whitespace the insertion replaces when the caret sits on an indented blank line. */
+  indent?:string; urls?:Set<string>; suite?:ReturnType<typeof pythonSuiteAt>;
 }
+/** One short sentence for the cue beside the cursor and for Usage. */
+const inlineProblem=(error:unknown):string=>error instanceof ProviderError?error.message:'Could not get a suggestion. Check the connection in Settings.';
+
 export function inlineCandidate(session:InlineCandidateContext,final:boolean):string {
-  const {raw,type,suffix,prefix,source,cursor,mime,urls,suite}=session;
+  const {raw,type,suffix,prefix,source,cursor,mime,urls,suite,indent}=session;
   if(urls && (!final || !urls.has(raw.trim())))return '';
-  const text=fitPythonSuite(fitInline(raw,type,suffix,final,prefix),suite);
+  const inserted=fitInline(raw,type,suffix,final,prefix);
+  const text=suite?fitPythonSuite(inserted,suite):restoreBlankIndent(inserted,source,cursor,indent,type,mime,final);
   const fitted=fitPythonSubscript(source,cursor,text,type,mime,final);
   if(!fitted)return '';
   return inlineSyntax(source,cursor,fitted,type,mime).allowed?fitted:'';
@@ -108,7 +115,7 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
     }
     this.lastInput=source.length<=8000 ? {cell,path:panel.context.path,source,cursor} : undefined;
     let provider:CompletionProvider;
-    try {provider=this.provider();}catch(error){this.usage.lastError=error instanceof ProviderError?error.message:'Configure a valid API base URL and model in FlowType Notebook Settings.';this.unavailable?.(error);this.announce({phase:'error',editor,message:error instanceof ProviderError&&error.kind==='authentication'?'Update API key in settings':'Add or configure a connection'});return {items:[]};}
+    try {provider=this.provider();}catch(error){this.usage.lastError=error instanceof ProviderError?error.message:'Add a connection in Settings.';this.unavailable?.(error);this.announce({phase:'error',editor,message:error instanceof ProviderError&&error.kind==='authentication'?'Enter a new API key in Settings.':'Add a connection in Settings.'});return {items:[]};}
     if(debugProviderEnabled() || provider.id==='mock')return this.debugFetch(provider,cell,editor,panel,source,cursor,context.triggerKind===0);
     const abort=new AbortController(),token=String(++this.sequence),capturedPath=panel.context.path,focusIndex=panel.content.activeCellIndex;
     let previousContext:ReturnType<typeof captureNotebookContext>;
@@ -121,7 +128,7 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
     const blur=()=>queueMicrotask(()=>{if(!editor.hasFocus()){abort.abort();if(this.session?.token===token)this.announce({phase:'idle'});}});
     editor.host.addEventListener('focusout',blur);
     const visibility=typeof MutationObserver==='undefined'?undefined:new MutationObserver(changed);visibility?.observe(editor.host,{attributes:true,attributeFilter:['class']});
-    const timer=setTimeout(()=>{if(abort.signal.aborted)return;if(!valid()){abort.abort();return;}session.timedOut=true;abort.abort();if(this.session?.token===token)this.announce({phase:'error',editor,message:'Request timed out'});},60000);
+    const timer=setTimeout(()=>{if(abort.signal.aborted)return;if(!valid()){abort.abort();return;}session.timedOut=true;abort.abort();if(this.session?.token===token)this.announce({phase:'error',editor,message:'The suggestion took too long.'});},60000);
     const cleanup=()=>{previousContext?.dispose();visibility?.disconnect();clearTimeout(timer);editor.host.removeEventListener('focusout',blur);cell.model.sharedModel.changed.disconnect(changed);editor.model.selections.changed.disconnect(changed);panel.content.activeCellChanged.disconnect(changed);};
     const type=cell.model.type;
     let mime=request.mimeType||editor.model.mimeType||'';
@@ -133,7 +140,7 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
     const iterator=(async function*(){yield* provider.complete({...ctx,signal:abort.signal});})()[Symbol.asyncIterator]();
     const completionSource=range?source.slice(0,range.from)+source.slice(range.to):source;
     const insertion=range?.from??cursor;
-    const session={urls:undefined as Set<string>|undefined,anchor:{source,cursor},suite:undefined as ReturnType<typeof pythonSuiteAt>,token,abort,iterator,raw:'',valid,type,suffix:'',prefix:'',cleanup,editor,cell,source:completionSource,cursor:insertion,mime,timedOut:false};this.session=session;
+    const session={urls:undefined as Set<string>|undefined,anchor:{source,cursor},suite:undefined as ReturnType<typeof pythonSuiteAt>,token,abort,iterator,raw:'',valid,type,suffix:'',prefix:'',indent:range?source.slice(range.from,cursor):undefined,cleanup,editor,cell,source:completionSource,cursor:insertion,mime,timedOut:false};this.session=session;
     let cueTimer:ReturnType<typeof setTimeout>|undefined;
     try {
       await new Promise<void>((resolve,reject)=>{
@@ -145,8 +152,10 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
       const query=source.slice(Math.max(0,cursor-2000),cursor)+'\n'+source.slice(cursor,cursor+300);
       previousContext=captureNotebookContext(panel,focusIndex,settings,new Set(),changed,query);
       session.suite=pythonSuiteAt(completionSource,insertion,type,mime);
-      ctx=notebookCompletionRequest({source:completionSource,cursor:insertion,blankLine:!!range,type,mime,before:settings.before,after:settings.after,
+      ctx=notebookCompletionRequest({source:completionSource,cursor:insertion,blankLine:!!range,indent:session.indent,type,mime,before:settings.before,after:settings.after,
         maxTokens:settings.maxTokens,minimumOutputTokens:provider.minimumOutputTokens,context:previousContext?.context,recent:this.recent.nearby(cursor)});
+      const region=type==='markdown'?(fencedBodyRegion(source,cursor,4000)??editableRegion(source,cursor,true,2000,true)):editableRegion(source,cursor,false,2000,true);
+      if(region)ctx={...ctx,systemPrompt:ctx.systemPrompt+'\n'+AUTO_EDIT_INSTRUCTIONS+'\nEDITABLE_REGION: '+JSON.stringify(region.text)+'\nCURSOR_OFFSET_IN_REGION: '+region.cursor};
       session.suffix=ctx.suffix??'';session.prefix=ctx.prefix;
       session.urls=urlFieldValues(type,session.prefix,session.suffix,()=>{
         const context=previousContext?.context;
@@ -157,19 +166,34 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
       }
       cueTimer=setTimeout(()=>{if(valid())this.announce({phase:'requesting',editor});},250);
       let checkedAt=-Infinity;
+      const applyAutomaticEdit=(raw:string)=>{
+        const parsed=parseAutomaticSuggestion(raw,true);if(parsed.kind!=='edit')return false;
+        const region=type==='markdown'?(fencedBodyRegion(source,cursor,4000)??editableRegion(source,cursor,true,2000,true)):editableRegion(source,cursor,false,2000,true);
+        if(!region)return false;
+        const after=source.slice(0,region.from)+parsed.text+source.slice(region.to);
+        if(after===source)return false;
+        this.cancel();this.editPreview?.(cell,editor,source,after);return true;
+      };
       while(valid()) {
         const next=await iterator.next();if(!valid())break;
         if(next.done){
+          const trimmed=session.raw.trimStart();
+          if(trimmed.startsWith(EDIT_OPEN)||(!trimmed&&session.raw==='')){
+            if(applyAutomaticEdit(session.raw))return {items:[]};
+            if(trimmed.startsWith(EDIT_OPEN)){this.cancel();this.announce({phase:'empty',editor,anchor:session.anchor});return {items:[]};}
+          }
           const text=inlineCandidate(session,true);this.cancel();this.announce({phase:text.trim()?'ready':'empty',editor,anchor:{source,cursor}});
           return {items:text.trim() ? [{insertText:text}] : []};
         }
         session.raw+=next.value;
+        const trimmed=session.raw.trimStart();
+        if(trimmed&&(trimmed.startsWith(EDIT_OPEN)||EDIT_OPEN.startsWith(trimmed))){this.announce({phase:'streaming',editor,anchor:{source,cursor}});continue;}
         if(performance.now()-checkedAt<45)continue;checkedAt=performance.now();
         const text=inlineCandidate(session,false);
         if(text.trim()){nativeItemOffered=!range;this.announce({phase:'streaming',editor,anchor:{source,cursor}});return {items:[{insertText:text,token,isIncomplete:true}]};}
       }
-    } catch(error) {if(!abort.signal.aborted)this.usage.lastError=error instanceof ProviderError?error.message:'Inline request failed. Check provider settings, CORS, and token budget.';} finally {clearTimeout(cueTimer);}
-    if(this.session===session){const failed=!abort.signal.aborted;this.cancel();if(failed || session.timedOut)this.announce({phase:'error',editor,message:session.timedOut?'Request timed out':'Request failed · check settings'});}return {items:[]};
+    } catch(error) {if(!abort.signal.aborted)this.usage.lastError=inlineProblem(error);} finally {clearTimeout(cueTimer);}
+    if(this.session===session){const failed=!abort.signal.aborted;this.cancel();if(failed || session.timedOut)this.announce({phase:'error',editor,message:session.timedOut?'The suggestion took too long.':this.usage.lastError});}return {items:[]};
   }
   /** Debug/UI path: one provider result decides insertion (ghost) or a multiline diff. */
   private async debugFetch(provider:CompletionProvider,cell:Cell,editor:CodeEditor.IEditor,panel:NonNullable<INotebookTracker['currentWidget']>,source:string,cursor:number,explicit:boolean):Promise<IInlineCompletionList> {
@@ -196,7 +220,7 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
       }
       this.announce({phase:'idle'});this.editPreview?.(cell,editor,source,after);return {items:[]};
     } catch(error) {
-      if(!abort.signal.aborted){this.usage.lastError=error instanceof Error?error.message:'Inline request failed.';this.announce({phase:'error',editor,message:'Request failed · check settings'});}
+      if(!abort.signal.aborted){this.usage.lastError=inlineProblem(error);this.announce({phase:'error',editor,message:inlineProblem(error)});}
       return {items:[]};
     } finally {if(this.debugAbort===abort)this.debugAbort=undefined;}
   }
@@ -219,7 +243,7 @@ export class NotebookInlineProvider implements IInlineCompletionProvider,IDispos
         }
         if(performance.now()-last>=45){last=performance.now();yield {response:{insertText:text,token,isIncomplete:true}};}
       }
-    } catch(error) {if(!session.abort.signal.aborted){this.usage.lastError=error instanceof ProviderError?error.message:'Completion interrupted.';finalStatus={phase:'error',editor:session.editor,message:'Request failed · check settings'};yield {response:{insertText:'',token,isIncomplete:false,error:{message:'Completion interrupted.'}}};}}
-    finally {if(this.session===session){this.cancel();if(session.timedOut)this.announce({phase:'error',editor:session.editor,message:'Request timed out'});else if(finalStatus)this.announce(finalStatus);}}
+    } catch(error) {if(!session.abort.signal.aborted){this.usage.lastError=inlineProblem(error);finalStatus={phase:'error',editor:session.editor,message:inlineProblem(error)};yield {response:{insertText:'',token,isIncomplete:false,error:{message:'Completion interrupted.'}}};}}
+    finally {if(this.session===session){this.cancel();if(session.timedOut)this.announce({phase:'error',editor:session.editor,message:'The suggestion took too long.'});else if(finalStatus)this.announce(finalStatus);}}
   }
 }

@@ -1,16 +1,39 @@
 import type {PiiRule,RuleScanner} from './RegexRules';
+import type {KeyVault} from '../KeyVault';
 export interface PrivacySettings {piiEnabled:boolean;piiEmail:boolean;piiPhone:boolean;piiIP:boolean;piiRules?:PiiRule[]}
 export const PRIVACY_DEFAULTS:PrivacySettings={piiEnabled:true,piiEmail:true,piiPhone:true,piiIP:true};
 export const PII_RULE='Preserve FTPII_ placeholders exactly. They represent protected local values. Never expand, guess, or change them.';
+const PRIVATE_TERMS_SCOPE='flowtype.private-terms.v1';
 export class PrivateTerms {
  private terms:string[]=[];revision=0;
+ constructor(private vault?:Pick<KeyVault,'available'|'load'|'save'|'remove'>){}
  get():string[]{return [...this.terms];}
- set(text:string):void {
+ private normalize(text:string):string[]{
   const terms=[...new Set(text.split('\n').map(row=>row.trim()).filter(Boolean))];
   if(terms.length>100||terms.some(term=>term.length<3||term.length>200))throw new Error('Use up to 100 private values, each 3–200 characters.');
-  this.terms=terms;this.revision++;
+  return terms;
+ }
+ set(text:string):void {
+  this.terms=this.normalize(text);this.revision++;
  }
  clear():void{this.terms=[];this.revision++;}
+ /** Load the encrypted browser-local private words; corrupt or unavailable storage is ignored. */
+ async restore():Promise<void>{
+  if(!this.vault?.available())return;
+  try{
+   const saved=await this.vault.load();const record=saved.get(PRIVATE_TERMS_SCOPE);if(!record)return;
+   const value:unknown=JSON.parse(record.key);if(!Array.isArray(value)||value.some(item=>typeof item!=='string'))return;
+   this.terms=this.normalize(value.join('\n'));this.revision++;
+  }catch{/* Unavailable encryption leaves private words session-only. */}
+ }
+ /** Persist encrypted private words for later sessions; an empty list removes the stored record. */
+ async save():Promise<void>{
+  if(!this.vault?.available())return;
+  try{
+   if(!this.terms.length){await this.vault.remove(PRIVATE_TERMS_SCOPE);return;}
+   await this.vault.save(PRIVATE_TERMS_SCOPE,JSON.stringify(this.terms),Number.MAX_SAFE_INTEGER);
+  }catch{/* Keep the in-memory session list if encrypted storage fails. */}
+ }
 }
 export class PrivacyError extends Error {constructor(message='A protected placeholder was changed or incomplete. Generate again; nothing was applied.'){super(message);this.name='PrivacyError';}}
 export class PiiSession {

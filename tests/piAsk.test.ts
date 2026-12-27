@@ -73,7 +73,7 @@ it('does not turn an unstructured Ask answer into a replacement',async()=>{
 });
 it('reports unsupported static checks without claiming zero warnings means a check passed',async()=>{
  const f=fixture('success'),progress=vi.fn();f.options.checkCode=async()=>({summary:'Code check unavailable for this language · not executed',warnings:[]});f.options.onProgress=progress;
- await runPiAsk(f.options);expect(progress).toHaveBeenCalledWith('Static check unavailable for this language');expect(progress).not.toHaveBeenCalledWith('Static check · 0 warnings');
+ await runPiAsk(f.options);expect(progress).toHaveBeenCalledWith('No code check for this language');expect(progress).not.toHaveBeenCalledWith('Static check · 0 warnings');
 });
 
 it('lets Pi load a saved skill within its existing task budget',async()=>{

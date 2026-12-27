@@ -5,6 +5,7 @@ export type RuleScanner=(text:string)=>RuleMatch[];
 export const DEFAULT_PII_RULES:readonly PiiRule[]=[
  {name:'EMAIL',pattern:String.raw`[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}`,flags:'i',enabled:true,redact:false},
  {name:'MSISDN',pattern:String.raw`\+?[0-9]{8,15}\b|\+?\(?[0-9]{1,4}\)?[ -][0-9 ()-]{6,20}[0-9]\b`,flags:'',enabled:true,redact:false},
+ {name:'ORDER_NUMBERS',pattern:String.raw`ORD-[0-9]{6}`,flags:'',enabled:true,redact:false},
  {name:'IPV4',pattern:String.raw`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b`,flags:'',enabled:true,redact:false},
  {name:'IPV6',pattern:String.raw`\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?`,flags:'i',enabled:true,redact:false},
  {name:'API_TOKEN',pattern:String.raw`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b`,flags:'',enabled:true,redact:true},

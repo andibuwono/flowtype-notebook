@@ -28,9 +28,10 @@ On Windows activate the virtual environment with its Scripts activation script. 
 | Area | Entry points |
 | --- | --- |
 | Inline completion | `src/index.ts` registers the Jupyter integration. `src/inline.ts` manages requests and cancellation. `src/completion/` builds the prompt, fits output around the cursor and validates Python. |
-| Ask and Explain | `src/ManagedAsk.ts` owns the card. `src/PiAsk.ts` coordinates Pi requests. `src/AskEdits.ts` validates proposed changes. |
+| Ask and Explain | `src/ManagedAsk.ts` owns the card. `src/PiAsk.ts` coordinates Pi requests. `src/AskEdits.ts` validates proposed changes. `src/ExplainCarousel.ts` owns per-cell summaries and the vertical Explain carousel. |
 | Connections and privacy | `src/config.ts`, `src/providers/`, `src/privacy/` and `schema/plugin.json`. Keep profile serialization and the settings form in sync. |
-| Notebook presentation | `src/ui.ts`, `src/CursorCue.ts` and `style/`. Verify keyboard and touch behavior in the notebook. |
+| Files and multi-hunk review | `src/FileEditorAsk.ts`, `src/FileDiff.ts`, `src/FileAskAnchor.ts`, `src/FileReview.ts`, `src/CompanionFiles.ts`, `src/FileEditorCompanion.ts`. |
+| Notebook presentation | `src/ui.ts`, `src/CursorCue.ts`, `src/ViewportInset.ts` and `style/`. Verify keyboard, touch and desktop behavior in the notebook. |
 
 ## Browser regression checks
 
@@ -44,7 +45,15 @@ python scripts/inline-engine-smoke.py
 fg  # Stop the fixture with Ctrl+C.
 unset FLOWTYPE_TEST_TOKEN
 ```
-The smoke test uses synthetic API responses. Stop the fixture when finished. Additional checks cover kernel hints and streamed Ask proposals in `scripts/kernel-hints-smoke.py` and `scripts/ask-streaming-smoke.py`.
+The smoke test uses synthetic API responses. Stop the fixture when finished. Additional checks:
+
+- `scripts/ask-streaming-smoke.py` — streamed Ask/Explain, validation, stop and error paths.
+- `scripts/file-editor-smoke.py` — desktop and `FLOWTYPE_PHONE=1` file Ask/Explain/apply.
+- `scripts/companion-files-smoke.py` — companion module + requirements + cell review/apply/undo (delete `helpers.py` / `requirements.txt` on the fixture first).
+- `scripts/inline-engine-smoke.py`, `scripts/kernel-hints-smoke.py` — inline suggestion flows.
+- Design previews: `node design/build.mjs`; keep `design/blocks.html` and `design/block-mobile.html` 1:1 with implementation.
+
+See `HANDOVER.md` for current test server ports, latest wheel hash and pending work.
 
 Keep the native completion menu usable while a FlowType Notebook ghost is visible. Test Tab → Esc → Alt+Enter, Enter on an indented blank line, and acceptance before existing whitespace. Check the accepted cell text and undo behavior alongside the ghost.
 
