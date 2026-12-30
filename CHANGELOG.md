@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Ask with Direct no longer rejects a complete reply that lists its new cells separately, when their place is clear. This happened most when one request wrote a large module with notes and tests.
+- A stray quote or backtick after a complete reply no longer causes an error. A reply that was cut off is still rejected.
+
 ## 0.2.0
 
 - New look for Ask, Explain, suggestions, settings and history that follows the JupyterLab theme, with separate icons for Ask and Explain.

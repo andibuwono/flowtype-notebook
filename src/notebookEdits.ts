@@ -27,10 +27,27 @@ export function assertTargetsCurrent(targets:readonly Target[],cells:readonly Ce
   }
 }
 /** One cell's new text and its new cells sometimes arrive as two entries. Join them only when nothing overlaps. */
+/** Reads new cells that a model listed as their own entry, only when the entry says or leaves no doubt where they go. */
+function placeNewCells(entry:Record<string,unknown>,rows:Record<string,unknown>[],targets:readonly Target[]):boolean {
+  const {type,source,cells,insertAfter}=entry,keys=Object.keys(entry),only=(...names:string[])=>keys.every(key=>names.includes(key));
+  const known=(id:unknown)=>targets.some(target=>target.id===id);
+  let added:unknown[],anchor:unknown;
+  if(['code','markdown'].includes(type as string)&&typeof source==='string'&&only('type','source','note','insertAfter')){
+    added=[{type,source}];
+    if(typeof insertAfter==='string')anchor=insertAfter;
+    else if(insertAfter===true||insertAfter===undefined&&targets.length===1)anchor=rows.at(-1)?.id;
+    else return false;
+  }else if(Array.isArray(cells)&&cells.length&&typeof insertAfter==='string'&&!known(entry.id)&&only('id','cells','note','insertAfter')){added=cells;anchor=insertAfter;}
+  else return false;
+  const row=rows.find(item=>item.id===anchor);
+  if(!row||!known(anchor)||row.delete||row.insertAfter!==undefined&&!Array.isArray(row.insertAfter))return false;
+  row.insertAfter=[...(row.insertAfter as unknown[]|undefined??[]),...added];return true;
+}
 function mergedEntries(edits:unknown,targets:readonly Target[]):unknown {
   if(!Array.isArray(edits)||edits.some(edit=>!edit||typeof edit!=='object'))return edits;
   const rows:Record<string,unknown>[]=[];
   for(const entry of edits as Record<string,unknown>[]){
+    if(placeNewCells(entry,rows,targets))continue;
     const edit=!('id' in entry)&&rows.length&&targets.length===1?{id:targets[0].id,...entry}:entry;
     const first=rows.find(row=>row.id===edit.id),extra=Object.keys(edit).filter(key=>!['id','note'].includes(key));
     if(first&&!first.delete&&extra.length&&extra.every(key=>key==='source'?first.source===edit.source:['insertBefore','insertAfter'].includes(key)&&!(key in first)))for(const key of extra)first[key]=edit[key];
@@ -38,10 +55,14 @@ function mergedEntries(edits:unknown,targets:readonly Target[]):unknown {
   }
   return rows;
 }
+/** A complete reply can end in a stray quote or backtick. Text cut off before its closing brackets still fails. */
+function replyJson(text:string):unknown {
+  try{return JSON.parse(text);}catch(error){const trimmed=text.replace(/\}\s*["'`]+\s*$/,'}');if(trimmed===text)throw error;return JSON.parse(trimmed);}
+}
 export function parseEdits(raw:string,targets:readonly Target[]):CellEdit[] {
   if(raw.length>256000)throw new Error('Edit response exceeds the local size limit.');
   const clean=raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/,'$1');
-  let value:unknown;try {value=JSON.parse(clean);}catch{throw new Error('Incomplete or malformed edit response. Generate again or increase the token cap.');}
+  let value:unknown;try {value=replyJson(clean);}catch{throw new Error('Incomplete or malformed edit response. Generate again or increase the token cap.');}
   const edits=mergedEntries((value as {edits?:unknown})?.edits,targets);
   // A cell that is left out stays as it is.
   if(!Array.isArray(edits)||edits.length>targets.length)throw new Error('The response must include at most one edit for each selected cell.');
