@@ -1,4 +1,5 @@
-import {it,expect} from 'vitest';
+import {it,expect,vi} from 'vitest';
+import {ServerPrivateTermsStore} from '../src/KeyVault';
 import {PiiSession,PrivateTerms,PRIVACY_DEFAULTS} from '../src/privacy/PII';
 import {PrivacyProvider} from '../src/privacy/PrivacyProvider';
 import type {CompletionProvider,CompletionRequest} from '../src/providers/types';
@@ -57,4 +58,31 @@ it('never restores a credential nested inside an email or custom private value',
  const input='bob.private-api-credential@example.com Project private-api-credential Cedar';
  const restored=session.restore(session.mask(input));
  expect(restored).not.toContain('private-api-credential');expect(restored).toBe('[REDACTED_SECRET] [REDACTED_SECRET]');
+});
+it('restores encrypted private words for a later session and clears them when emptied',async()=>{
+ const records=new Map<string,{key:string;expiresAt:number}>();
+ const vault={available:()=>true,load:async()=>new Map(records),save:async(scope:string,key:string,expiresAt:number)=>{records.set(scope,{key,expiresAt});},remove:async(scope:string)=>{records.delete(scope);}};
+ const first=new PrivateTerms(vault);first.set('Alice Example\nProject X');await first.save();
+ expect([...records.values()][0].key).toContain('Alice Example');
+ const next=new PrivateTerms(vault);await next.restore();expect(next.get()).toEqual(['Alice Example','Project X']);
+ next.set('');await next.save();expect(records.size).toBe(0);
+});
+
+it('keeps private words in the JupyterLab server-local encrypted vault',async()=>{
+ const calls:{url:string;init?:RequestInit}[]=[];let stored:string|null='["Alice Example"]';
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+  calls.push({url,init});
+  if(!init?.method||init.method==='GET')return new Response(JSON.stringify({value:stored}),{status:200,headers:{'Content-Type':'application/json'}});
+  const body=JSON.parse(String(init.body)) as {value:string|null};stored=body.value;return new Response(null,{status:204});
+ }));
+ try{
+  const store=new ServerPrivateTermsStore('http://localhost:8888/');
+  const first=await store.load();
+  expect(first.get('flowtype.private-terms.v1')?.key).toBe('["Alice Example"]');
+  await store.save('flowtype.private-terms.v1','["Bob"]',Number.MAX_SAFE_INTEGER);
+  expect(stored).toBe('["Bob"]');
+  await store.remove('flowtype.private-terms.v1');expect(stored).toBeNull();
+  expect(calls[0].url).toBe('http://localhost:8888/flowtype/private-words');
+  expect(calls.some(call=>call.url.includes('flowtype-secrets'))).toBe(false);
+ }finally{vi.unstubAllGlobals();}
 });

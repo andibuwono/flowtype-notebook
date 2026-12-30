@@ -69,45 +69,54 @@ with sync_playwright() as pw:
     for mode in ['Edit','Explain']:
         page.evaluate("""()=>{let s=ed.model.sharedModel.getSource(),p=s.lastIndexOf('price');ed.setSelection({start:ed.getPositionAt(p),end:ed.getPositionAt(p+5)});ed.focus();void jupyterapp.commands.execute('flowtype:ask');}""")
         dialog=page.get_by_role('region',name='FlowType Notebook Ask')
-        assert dialog.evaluate("""node=>node.closest('.cm-content')!==null && !node.closest('.cm-panels')""")
+        if phone:
+            assert dialog.evaluate("""node=>{const win=node.closest('.ft-ask-window');return win?.dataset.placement==='sheet' && !node.closest('.cm-content') && !!node.closest('.ft-ask-window-body')}""")
+        else:
+            assert dialog.evaluate("""node=>node.closest('.cm-content')!==null && !node.closest('.cm-panels')""")
         page.wait_for_function("!document.querySelector('.ft-ask-home')?.getAnimations().length")
-        assert dialog.evaluate("""(card,targetLine)=>{
-          const rect=card.getBoundingClientRect();
-          const rows=Array.from(ed.editor.contentDOM.querySelectorAll('.cm-line'));
-          const target=rows.find(row=>row.textContent===targetLine);
-          const next=rows.find(row=>['print(total)','echo "$total"'].includes(row.textContent));
-          return target && next && target.getBoundingClientRect().bottom<=rect.top+1 && next.getBoundingClientRect().top>=rect.bottom-1;
-        }""",target),'Review must sit between its target and the following source'
+        if not phone:
+            assert dialog.evaluate("""(card,targetLine)=>{
+              const rect=card.getBoundingClientRect();
+              const rows=Array.from(ed.editor.contentDOM.querySelectorAll('.cm-line'));
+              const target=rows.find(row=>row.textContent===targetLine);
+              const next=rows.find(row=>['print(total)','echo "$total"'].includes(row.textContent));
+              return target && next && target.getBoundingClientRect().bottom<=rect.top+1 && next.getBoundingClientRect().top>=rect.bottom-1;
+            }""",target),'Review must sit between its target and the following source'
         dialog.get_by_role('tab',name='Ask' if mode=='Edit' else 'Explain',exact=True).click()
         page.evaluate('ed.editor.scrollDOM.scrollTop=ed.editor.scrollDOM.scrollHeight')
         if phone:
-            dock=page.locator('.ft-file-phone-actions.ft-phone-docked')
-            expect(dock).to_be_visible()
-            dock.get_by_role('button',name='Return to task').click()
-            expect(dock).to_have_count(0)
+            sheet=page.locator('.ft-ask-window[data-placement=sheet]')
+            expect(sheet).to_be_visible()
+            ret=sheet.get_by_role('button',name='Return to lines',exact=True)
+            expect(ret).to_be_visible()
+            ret.click()
+            page.wait_for_function("document.querySelector('.ft-ask-window')?.dataset.targetVisible==='true'")
         else:
-            floating=page.locator('.ft-file-window[data-placement=floating]')
-            expect(floating).to_be_visible()
-            floating.get_by_role('button',name='Return to lines').click()
-            expect(floating).to_have_count(0)
+            fab=page.locator('.ft-focus-fab')
+            expect(fab).to_be_visible()
+            fab.click()
+            expect(fab).to_be_hidden()
         expect(dialog.get_by_role('tab',name='Ask' if mode=='Edit' else 'Explain',exact=True)).to_have_attribute('aria-selected','true')
         dialog.get_by_role('textbox').fill('Calculate the total for all units.' if mode=='Edit' else 'What does this mean?')
         if mode=='Edit':
-            dialog.get_by_role('button',name='FlowType settings').click()
-            settings_dialog=page.get_by_role('dialog').filter(has=page.get_by_text('FlowType Notebook settings',exact=True))
+            if phone: dialog.get_by_role('button',name='More options',exact=True).click()
+            dialog.get_by_role('button',name='Settings',exact=True).click()
+            settings_dialog=page.get_by_role('dialog').filter(has=page.get_by_role('tab',name='Connection',exact=True))
             settings_dialog.get_by_role('button',name='Cancel',exact=True).click()
             expect(dialog.get_by_role('textbox')).to_have_value('Calculate the total for all units.')
-        dialog.get_by_role('button',name='Generate' if mode=='Edit' else 'Explain',exact=True).click()
+        dialog.get_by_role('button',name='Ask' if mode=='Edit' else 'Explain',exact=True).click()
         if mode=='Edit':
-            expect(dialog.locator('.ft-managed-remove .ft-managed-code')).to_have_text(target)
-            expect(dialog.locator('.ft-managed-add .ft-managed-code')).to_have_text(replacement)
+            expect(page.locator('.ft-file-review .ft-managed-remove .ft-managed-code')).to_have_text(target)
+            expect(page.locator('.ft-file-review .ft-managed-add .ft-managed-code')).to_have_text(replacement)
             assert page.evaluate('ed.model.sharedModel.getSource()')==source+'e'+following
             page.evaluate('ed.editor.scrollDOM.scrollTop=ed.editor.scrollDOM.scrollHeight')
-            actions=page.locator('.ft-file-phone-actions.ft-phone-docked' if phone else '.ft-file-window[data-placement=floating] .ft-managed-result-actions')
-            expect(actions.get_by_role('button',name='Apply',exact=True)).to_be_visible()
+            actions=page.locator('.ft-ask-window[data-placement=sheet] .ft-file-phone-actions' if phone else '.ft-file-window .ft-file-phone-actions')
+            expect(actions.get_by_role('button',name='Apply change',exact=True)).to_be_visible()
             if not phone:
-                page.wait_for_function("!document.querySelector('.ft-ask-home') || document.querySelector('.ft-ask-home').getBoundingClientRect().height<1")
-            actions.get_by_role('button',name='Apply',exact=True).click()
+                fab=page.locator('.ft-focus-fab')
+                expect(fab).to_be_visible()
+                fab.click(); expect(fab).to_be_hidden()
+            actions.get_by_role('button',name='Apply change',exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate('ed.model.sharedModel.getSource()').endswith(replacement+following)
             page.evaluate('ed.undo()')

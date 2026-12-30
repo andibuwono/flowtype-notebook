@@ -9,11 +9,11 @@ it('prioritizes clarification and generation over partial streamed proposals',()
 it('never labels failed or stopped partial results ready for Apply',()=>{
  expect(taskSummary({...idle,failed:true,changes:2})).toMatchObject({state:'failed'});
  expect(taskSummary({...idle,stopped:true,changes:2})).toMatchObject({state:'stopped'});
- expect(taskSummary({...idle,changes:2})).toMatchObject({state:'review',label:'2 cells ready for review'});
+ expect(taskSummary({...idle,changes:2})).toMatchObject({state:'review',label:'2 changes to review'});
 });
 it('distinguishes explanations, stage checkpoints, completion and unchanged results',()=>{
  expect(taskSummary({...idle,answer:true})).toMatchObject({label:'Explanation ready'});
- expect(taskSummary({...idle,stages:3,appliedStages:1})).toMatchObject({label:'1 / 3 stages applied'});
+ expect(taskSummary({...idle,stages:3,appliedStages:1})).toMatchObject({label:'1 of 3 steps applied'});
  expect(taskSummary({...idle,stages:3,appliedStages:3})).toMatchObject({label:'Task complete'});
  expect(taskSummary({...idle,phase:'No changes proposed.'})).toMatchObject({label:'No changes proposed'});
 });

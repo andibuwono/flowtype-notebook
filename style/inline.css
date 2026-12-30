@@ -1,0 +1,48 @@
+/* Suggestions while typing: ghost text, the cue beside the cursor, and the multi-line edit preview. */
+.ft-blank-line-ghost{white-space:pre-wrap;color:var(--jp-ui-font-color0);opacity:.55;pointer-events:none}
+.jp-mod-completer-active .jp-GhostText[data-provided-by="flowtype"]{display:none}
+
+.ft-cursor-cue{position:fixed;z-index:1000;max-width:min(420px,calc(100vw - 16px));white-space:nowrap}
+.ft-cursor-cue[data-phase=waiting],.ft-cursor-cue[data-phase=requesting],.ft-cursor-cue[data-phase=streaming]{padding:7px;pointer-events:none}
+.ft-cursor-cue[data-phase=empty],.ft-cursor-cue[data-phase=error]{padding:4px 10px;pointer-events:none;color:var(--ft-ink-quiet);white-space:normal}
+.ft-cursor-cue[data-phase=error]{color:var(--ft-danger);align-items:start}
+.ft-cursor-cue[data-phase=error] svg{margin-top:1px}
+@media (pointer:coarse){.ft-cursor-cue[data-phase=ready]{gap:var(--ft-2)}.ft .ft-key,.ft-cursor-cue .ft-keycap{display:none}}
+
+.ft-inline-edit{position:fixed;z-index:10000;display:flex;flex-direction:column;max-height:min(58vh,520px)}
+.ft-inline-edit-diff{flex:1;min-height:0;overflow:auto;background:var(--jp-cell-editor-background);font:var(--jp-code-font-size)/var(--jp-code-line-height,1.5) var(--jp-code-font-family)}
+.ft-inline-edit-row{display:grid;grid-template-columns:26px minmax(0,1fr);white-space:pre-wrap;overflow-wrap:anywhere}
+.ft-inline-edit-sign{text-align:center;font-weight:700}
+.ft-inline-edit-add{background:var(--ft-added)}.ft-inline-edit-add>.ft-inline-edit-sign{color:var(--ft-success)}
+.ft-inline-edit-remove{background:var(--ft-removed)}.ft-inline-edit-remove>.ft-inline-edit-sign{color:var(--ft-danger)}
+.ft-inline-edit-md{font-family:var(--jp-content-font-family);white-space:normal}
+.ft-inline-edit-md>*{margin-block:2px}.ft-inline-edit-md pre{overflow:auto}.ft-inline-edit-md .jp-InternalAnchorLink{display:none}
+.ft-inline-edit .ft-foot{justify-content:flex-end}
+@media (max-width:700px){
+  .jp-Cell>.ft-inline-edit{position:relative;inset:auto;max-height:none;margin-block:6px}
+  .jp-Cell>.ft-inline-edit .ft-inline-edit-diff{overflow:visible}
+  .jp-Cell>.ft-inline-edit .ft-foot .ft-btn{flex:1}
+}
+
+/* Touch: minimal read-only status near the caret; Accept/Dismiss dock above the keyboard. */
+@media (max-width:700px),(max-height:500px) and (pointer:coarse){
+  .ft-cursor-cue:not([data-phase=ready]):not(.ft-cue-dock){padding:2px 4px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ft-ink-quiet);font-size:11px}
+  .ft-cursor-cue .ft-cue-label{font-size:11px;color:var(--ft-ink-quiet);white-space:nowrap}
+  .ft-cursor-cue.ft-cue-dock{position:fixed;z-index:10001;left:0;right:0;top:auto;bottom:var(--ft-dock-bottom,0);display:flex;align-items:center;gap:6px;width:100%;max-width:none;padding:6px 10px calc(6px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--ft-line);border-radius:0;background:var(--ft-surface);box-shadow:none;white-space:nowrap}
+  .ft-cursor-cue.ft-cue-dock>.ft-sr-only{position:absolute}
+  .ft-cursor-cue.ft-cue-dock .ft-btn{flex:1 1 0;height:36px;min-height:36px;padding:0 8px;font-size:12px}
+  .ft-cursor-cue.ft-cue-dock .ft-cue-dismiss{order:1;border-color:transparent;background:transparent;color:var(--ft-ink)}
+  .ft-cursor-cue.ft-cue-dock .ft-cue-accept{order:2;border-color:var(--ft-action);background:var(--ft-action);color:var(--ft-on-action);font-weight:var(--ft-weight-strong)}
+  .ft-inline-edit.ft-inline-edit-touch .ft-head{display:none}
+  .ft-inline-edit.ft-inline-edit-touch{max-height:none;margin-bottom:48px}
+  .ft-inline-edit-foot.ft-inline-dock{position:fixed;z-index:10001;left:0;right:0;bottom:var(--ft-dock-bottom,0);display:flex;align-items:center;gap:6px;width:100%;padding:6px 10px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--ft-line);background:var(--ft-surface);box-shadow:none}
+  .ft-inline-edit-foot.ft-inline-dock .ft-btn{flex:1 1 0;height:36px;min-height:36px;padding:0 8px;font-size:12px}
+  .ft-inline-edit-foot.ft-inline-dock .ft-btn.primary{order:2}
+  .ft-inline-edit-foot.ft-inline-dock .ft-btn.quiet{order:1}
+  .ft-inline-edit-foot.ft-inline-dock .ft-key,.ft-inline-edit-foot.ft-inline-dock .ft-keycap{display:none}
+}
+
+/* Touch preview leaves enough room below the diff for the docked actions. */
+@media (max-width:700px),(max-height:500px) and (pointer:coarse){
+  .ft-inline-edit.ft-inline-edit-touch{margin-bottom:60px}
+}

@@ -1,7 +1,8 @@
 import {afterEach,it,expect,vi} from 'vitest';
 import {OpenAICompatibleProvider} from '../src/providers/OpenAICompatibleProvider';
 import {runPiAsk,type PiAskOptions} from '../src/PiAsk';
-import {captureTargets,askPrompt,askSystemPrompt} from '../src/notebookEdits';
+import {captureTargets,askPrompt} from '../src/notebookEdits';
+import {notebookAskSystem} from '../src/AskPrompts';
 import {OctaProvider} from '../src/providers/OctaProvider';
 import {PrivacyProvider} from '../src/privacy/PrivacyProvider';
 import {PRIVACY_DEFAULTS} from '../src/privacy/PII';
@@ -54,7 +55,7 @@ it('streams draft check_code changes before checking, and forwards activity with
  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(packets('check_code','check-1')).mockResolvedValueOnce(packets('propose_edits','edit-2')));
  const f=options(),update=vi.fn(),activity=vi.fn(),progress=vi.fn();f.value.purpose='edit';f.value.onUpdate=update;f.value.onActivity=activity;f.value.onProgress=progress;
  f.value.checkCode=async()=>{expect(update).toHaveBeenCalledWith('{"edits":[{"id":"target","source":"x=2"}]}');return {summary:'Static',warnings:[]};};
- expect(await runPiAsk(f.value)).toEqual([{id:'target',source:'x=2'}]);expect(activity.mock.calls.length).toBeGreaterThan(2);expect(progress).toHaveBeenCalledWith('Check proposed code…');expect(JSON.stringify(update.mock.calls)).not.toContain('private reasoning');expect(JSON.stringify(progress.mock.calls)).not.toContain('private reasoning');
+ expect(await runPiAsk(f.value)).toEqual([{id:'target',source:'x=2'}]);expect(activity.mock.calls.length).toBeGreaterThan(2);expect(progress).toHaveBeenCalledWith('Check proposed code');expect(JSON.stringify(update.mock.calls)).not.toContain('private reasoning');expect(JSON.stringify(progress.mock.calls)).not.toContain('private reasoning');
 });
 it('runs a six-request frontend read / lookup / check / revise / propose workflow under one verified output budget',async()=>{
  const sequence=[['read_cells',{cells:[1]}],['lookup_library',{query:'transform'}],['lookup_library',{query:'validate'}],['check_code',{edits:[{id:'target',source:'x=missing'}]}],['check_code',{edits:[{id:'target',source:'x=2'}]}],['propose_edits',{edits:[{id:'target',source:'x=2'}]}]] as const;
@@ -69,7 +70,7 @@ it('runs a six-request frontend read / lookup / check / revise / propose workflo
  const f=options();f.value.prompt='Owner synthetic@example.test';f.value.provider=new PrivacyProvider(new OctaProvider({id:'octa',baseURL:'https://example.invalid/v1',apiKey:'synthetic-private-key',model:'qwen3.8-flash',headers:{},temperature:0.2,streaming:true,reasoningMode:'auto',contextWindow:32000}),PRIVACY_DEFAULTS,undefined,'synthetic-private-key');
  const checks=vi.fn(async edits=>({summary:'Static only',warnings:edits[0].source.includes('missing')?['Missing reference']:[]})),progress=vi.fn();f.value.purpose='edit';f.value.readCells=()=>[{cell:1,source:'x=1'}];f.value.lookupLibrary=()=>[{source:'def transform(x): return x'}];f.value.checkCode=checks;f.value.onProgress=progress;
  expect(await runPiAsk(f.value)).toEqual([{id:'target',source:'x=2'}]);expect(turn).toBe(6);expect(checks).toHaveBeenCalledTimes(2);expect(toolHistory).toEqual([0,1,2,3,4,5]);
- expect(caps).toEqual([60,57,54,51,48,45]);expect(caps.every((cap,index)=>cap<=80-index*4)).toBe(true);expect(progress).toHaveBeenCalledWith('Static check · 1 warning');expect(progress).toHaveBeenCalledWith('Request 6/10 · Waiting for provider…');
+ expect(caps).toEqual([60,57,54,51,48,45]);expect(caps.every((cap,index)=>cap<=80-index*4)).toBe(true);expect(progress).toHaveBeenCalledWith('Checked the code, 1 warning');expect(progress).toHaveBeenCalledWith('Request 6/10 · Waiting for the provider');
 });
 it.each([16,17])('enforces the sixteen-tool ceiling on a provider batch of %s calls',async count=>{
  const calls=Array.from({length:count},(_,index)=>({index,id:'read-'+index,type:'function',function:{name:'read_cells',arguments:JSON.stringify({cells:[index+1]})}}));
@@ -85,7 +86,7 @@ it('waits for independent usage verification before returning even a valid plain
 it.each(['tool','plain'])('handles a large cell as Markdown and compact %s edits without echoing the cell',async protocol=>{
  const source='owner = "analyst@example.test"\nvalue = 1\n'+'# unchanged\n'.repeat(4000),selected=captureTargets([{id:'large',type:'code',source},{id:'keep',type:'markdown',source:'# Leave intact'}],[0,1]);
  const proposal={edits:[{id:'large',changes:[{find:'value = 1',replace:'value = 2'}]}]},f=options(128000),update=vi.fn();
- f.value.targets=selected;f.value.purpose='edit';f.value.systemPrompt=askSystemPrompt(selected);f.value.prompt=askPrompt('Update value',selected,undefined,[],[],'edit',{language:'python',contextWindow:128000,maxTokens:80});f.value.onUpdate=update;
+ f.value.targets=selected;f.value.purpose='edit';f.value.systemPrompt=notebookAskSystem('edit',selected,'pi');f.value.prompt=askPrompt('Update value',selected,undefined,[],[],'edit',{language:'python',contextWindow:128000,maxTokens:80});f.value.onUpdate=update;
  f.value.provider=new PrivacyProvider(f.value.provider,PRIVACY_DEFAULTS,undefined,'synthetic-private-key');
  vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
   const body=JSON.parse(init.body),content=body.messages.find((row:{role:string})=>row.role==='user').content,prompt=JSON.parse(typeof content==='string'?content:content.map((part:{text:string})=>part.text).join(''));
@@ -123,13 +124,13 @@ it.each(['read_cells','check_code','unknown_tool'])('recovers from SDK %s reject
  }));
  const f=options();f.value.purpose='edit';f.value.readCells=read;f.value.onProgress=progress;
  expect(await runPiAsk(f.value)).toEqual([{id:'target',source:'x=2'}]);expect(turn).toBe(2);expect(read).not.toHaveBeenCalled();
- expect(progress).toHaveBeenCalledWith((invalidTool==='read_cells'?'Read notebook cells':invalidTool==='check_code'?'Check proposed code':'Unknown tool')+' · invalid arguments · requesting correction…');
+ expect(progress).toHaveBeenCalledWith((invalidTool==='read_cells'?'Read notebook cells':invalidTool==='check_code'?'Check proposed code':'Unknown tool')+' got input it cannot use. Asking for a correction.');
 });
 it('stops repeated schema failures within the existing allowance and reports only the safe tool label',async()=>{
  let turn=0;const read=vi.fn();
  vi.stubGlobal('fetch',vi.fn(async()=>new Response('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',tool_calls:[{index:0,id:'invalid-'+(++turn),type:'function',function:{name:'read_cells',arguments:'{"cells":[1,2,3,4,5]}'}}]},finish_reason:'tool_calls'}],usage:{completion_tokens:4}})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})));
  const f=options();f.value.purpose='edit';f.value.readCells=read;
- await expect(runPiAsk(f.value)).rejects.toThrow('Read notebook cells · invalid arguments');expect(turn).toBe(2);expect(read).not.toHaveBeenCalled();
+ await expect(runPiAsk(f.value)).rejects.toThrow('Read notebook cells got input it cannot use.');expect(turn).toBe(2);expect(read).not.toHaveBeenCalled();
 });
 it('authenticates structural Pi proposals and restores PII in inserted cells without model-controlled IDs or metadata',async()=>{
  const f=options(),selected=captureTargets([{id:'target',type:'code',source:'x=1'},{id:'obsolete',type:'markdown',source:'# Old'}],[0,1]);

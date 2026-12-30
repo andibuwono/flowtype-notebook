@@ -2,7 +2,7 @@
 
 **Current handoff:** The release repository is andibuwono/flowtype-notebook. GitHub Actions publishes through the pypi environment.
 
-The GitHub repository root must be **this directory**, not the parent containing both plugins. Package name: `flowtype-notebook`; release version: `0.1.5`. Publishing to PyPI does not require publishing the npm package.
+The GitHub repository root must be **this directory**, not the parent containing both plugins. Package name: `flowtype-notebook`; release version: `0.2.0`. Publishing to PyPI does not require publishing the npm package.
 
 ## 1. Create the GitHub repository
 
@@ -13,7 +13,7 @@ git remote add origin https://github.com/OWNER/REPOSITORY.git
 git push -u origin main
 ```
 
-No remote is assumed or created by the preparation scripts. Frontend build output, local environments, keys, and distribution files are gitignored. CI scans the checkout and release archives for credentials, builds from the committed source and lockfile, injects actual GitHub repository links, and retains a validated wheel and sdist as artifacts. The README uses a checked-in screenshot from a synthetic notebook. During the CI build, its image and documentation links are rewritten to the release commit for display on PyPI. Run the repository metadata script in a disposable checkout when previewing that transformation locally. Research files are not included in Python distributions.
+No remote is assumed or created by the preparation scripts. Frontend build output, local environments, keys, and distribution files are gitignored. CI scans the checkout and release archives for credentials, builds from the committed source and lockfile, injects actual GitHub repository links, and retains a validated wheel and sdist as artifacts. The README uses checked-in screenshots and links to the design/release docs. During the CI build, its images and documentation links are rewritten to the release commit for display on PyPI. Run the repository metadata script in a disposable checkout when previewing that transformation locally. Research files are not included in Python distributions.
 
 ## 2. Configure Trusted Publishing
 
@@ -59,15 +59,15 @@ To try the exact artifact without mixing package indexes:
 
 ```sh
 python -m pip install 'jupyterlab>=4.4,<5'
-python -m pip download --no-deps --index-url https://test.pypi.org/simple/ flowtype-notebook==0.1.5 -d /tmp/flowtype-test-wheel
-python -m pip install --no-deps /tmp/flowtype-test-wheel/flowtype_notebook-0.1.5-py3-none-any.whl
+python -m pip download --no-deps --index-url https://test.pypi.org/simple/ flowtype-notebook==0.2.0 -d /tmp/flowtype-test-wheel
+python -m pip install --no-deps /tmp/flowtype-test-wheel/flowtype_notebook-0.2.0-py3-none-any.whl
 ```
 
 Restart JupyterLab and refresh its browser page. TestPyPI publication does not publish to production PyPI.
 
 ## 5. Publish the release
 
-Wait for the GitHub **Build and validate** workflow to pass. Create a GitHub release tagged **`v0.1.5`** from the reviewed commit; use `CHANGELOG.md` for its description. Publishing the release triggers `release.yml`, rebuilds and validates the distributions, then uploads them after the `pypi` environment permits the job.
+Wait for the GitHub **Build and validate** workflow to pass. Create a GitHub release tagged **`v0.2.0`** from the reviewed commit; use `CHANGELOG.md` for its description. Publishing the release triggers `release.yml`, rebuilds and validates the distributions, then uploads them after the `pypi` environment permits the job.
 
 The tag must exactly match the declared version. PyPI versions are immutable: a correction requires a new version and release. For later releases, update `pyproject.toml`, `package.json`, both version fields in `package-lock.json`, and `flowtype_notebook/__init__.py`, then update the changelog. `check-release.py` rejects mismatches.
 

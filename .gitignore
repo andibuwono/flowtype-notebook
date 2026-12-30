@@ -17,3 +17,10 @@ ui-artifacts/
 *.pem
 *.p12
 *.key
+
+# Local design previews, implementation notes and live-test tooling
+HANDOVER.md
+design/
+scripts/live-ask.py
+scripts/live-quality.py
+scripts/octa-gateway.mjs

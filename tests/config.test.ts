@@ -48,6 +48,23 @@ it('expires remembered keys after seven days',async()=>{
   await Promise.resolve();expect(store.records.size).toBe(0);
  }finally{vi.useRealTimers();}
 });
+it('renews a remembered key for seven days after its last use',async()=>{
+ vi.useFakeTimers();try{
+  vi.setSystemTime(new Date('2026-11-21T00:00:00Z'));
+  const store=new MemoryVault(),config={...DEFAULTS,provider:'octa' as const,baseURL:'https://example.com/v1'},first=new SessionSecrets(store);
+  await first.set(config,'rolling-key',true);
+  const scope=credentialScope(config);
+  vi.setSystemTime(Date.now()+6*24*60*60*1000);
+  first.touch(config);await Promise.resolve();
+  const expected=Date.now()+7*24*60*60*1000;
+  expect(store.records.get(scope)?.expiresAt).toBe(expected);
+  vi.setSystemTime(Date.now()+6*24*60*60*1000);
+  const reloaded=new SessionSecrets(store);await reloaded.restore();
+  expect(reloaded.get(config)).toBe('rolling-key');expect(reloaded.remembered(config)).toBe(true);
+  vi.setSystemTime(Date.now()+7*24*60*60*1000+1);
+  expect(reloaded.get(config)).toBe('');expect(reloaded.remembered(config)).toBe(false);
+ }finally{vi.useRealTimers();}
+});
 it('migrates an older localStorage key into memory and removes it',async()=>{
  const config={...DEFAULTS,provider:'octa' as const,baseURL:'https://example.com/v1'},entries=new Map([[`flowtype.api-key.v1:${credentialScope(config)}`,'legacy-key']]);
  const storage={get length(){return entries.size;},key:(index:number)=>[...entries.keys()][index] ?? null,getItem:(name:string)=>entries.get(name) ?? null,removeItem:(name:string)=>{entries.delete(name);}};

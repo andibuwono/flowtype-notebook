@@ -110,6 +110,39 @@ export function pythonSuiteAt(source:string,cursor:number,type:string,mime:strin
   return {headerIndent,unit,needsNewline:!tail[1]};
 }
 
+const DEDENTS=/^(?:elif|else|except|finally|case|def|class|async|import|from)\b|^@|^if __name__\b/;
+const DEDENT_WORDS=['elif','else','except','finally','case','def','class','async','import','from','@','if __name__'];
+/** On an indented blank line the whole line is replaced, so the reply must carry its own
+ * indentation. Restore it when the model started at the caret instead, and leave replies
+ * that intentionally leave the block alone.
+ */
+export function restoreBlankIndent(text:string,source:string,cursor:number,indent:string|undefined,type:string,mime:string,final:boolean):string {
+  if(!indent||type!=='code'||(mime&&!/python/i.test(mime))||/^\s*%%/m.test(source))return text;
+  const match=/^((?:[ \t]*\n)*)([^\s][\s\S]*)$/.exec(text);
+  if(!match)return text;
+  const [,breaks,body]=match,lines=body.split('\n'),first=lines[0];
+  if(DEDENTS.test(first))return text;
+  // "el" may still become "else:". Hold it so the ghost cannot jump sideways.
+  if(!final&&lines.length===1&&DEDENT_WORDS.some(word=>word.startsWith(first)))return '';
+  const previous=source.slice(0,cursor).trimEnd().split('\n').at(-1)??'',width=/^[ \t]*/.exec(previous)![0].length;
+  if(width<=indent.length&&/^\s*(?:return|raise|break|continue|pass)\b/.test(previous))return text;
+  // A caret part-way through the whitespace is at no open level, so its column says nothing.
+  if(indent.length<width){
+    let level=width,open=false;
+    for(const line of source.slice(0,cursor).trimEnd().split('\n').reverse()){
+      const at=line.trim()?/^[ \t]*/.exec(line)![0].length:level;
+      if(at<level)level=at;
+      if(level<=indent.length){open=level===indent.length;break;}
+    }
+    if(!open)return text;
+  }
+  const rest=lines.slice(1).filter(line=>line.trim()),depth=(line:string)=>/^[ \t]*/.exec(line)![0].length;
+  const opens=/:\s*(?:#.*)?$/.test(first);
+  // Usually only the first line starts at the caret and the others are already absolute.
+  const absolute=!rest.length||rest.every(line=>depth(line)>=indent.length)&&!(opens&&depth(rest[0])<=indent.length);
+  return breaks+(absolute?indent+body:lines.map(line=>line.trim()?indent+line:line).join('\n'));
+}
+
 export function fitPythonSuite(text:string,suite:PythonSuite|undefined):string {
   if(!suite||!text.trim())return text;
   const match=/^((?:[ \t]*\n)*)([ \t]*)([^\n][\s\S]*)$/.exec(text);

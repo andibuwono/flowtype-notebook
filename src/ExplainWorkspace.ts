@@ -3,8 +3,8 @@ export class ExplainWorkspace {
  readonly node=document.createElement('section');
  private savedTop=0;
  constructor(readonly answer:HTMLElement){
-  this.node.className='ft-explain-workspace ft-answer-only';
-  this.node.setAttribute('aria-label','Notebook explanation');
+  this.node.className='ft-explain-workspace';
+  this.node.setAttribute('aria-label','Explanation');
   this.node.append(answer);
  }
  position():number{return this.answer.querySelector('.ft-managed-md')?.scrollTop??0;}

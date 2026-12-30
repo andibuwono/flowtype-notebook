@@ -1,0 +1,30 @@
+/* FlowType design tokens. Colors always come from the active JupyterLab theme.
+ * Rule of distance: corners follow JupyterLab; only floating panels are rounded. */
+:root{
+  /* Type: four sizes, two weights */
+  --ft-text-meta:11px; --ft-text-body:13px; --ft-text-section:15px; --ft-text-title:18px;
+  --ft-weight:400; --ft-weight-strong:600; --ft-leading:1.45;
+  /* Space */
+  --ft-1:4px; --ft-2:8px; --ft-3:12px; --ft-4:16px; --ft-6:24px;
+  /* Shape */
+  --ft-radius-code:var(--jp-border-radius); --ft-radius-control:var(--jp-border-radius); --ft-radius-surface:var(--jp-border-radius);
+  /* Controls */
+  --ft-button:24px; --ft-control:28px; --ft-control-compact:24px; --ft-header:32px; --ft-icon:16px;
+  /* Color roles */
+  --ft-surface:var(--jp-layout-color1);
+  --ft-surface-quiet:color-mix(in srgb,var(--jp-ui-font-color0) 5%,var(--jp-layout-color1));
+  --ft-hover:color-mix(in srgb,var(--jp-ui-font-color0) 8%,transparent);
+  --ft-selected:color-mix(in srgb,var(--jp-brand-color1) 12%,var(--jp-layout-color1));
+  --ft-line:var(--jp-border-color2); --ft-line-control:var(--jp-border-color1);
+  --ft-ink:var(--jp-ui-font-color1);
+  --ft-ink-quiet:color-mix(in srgb,var(--jp-ui-font-color0) 66%,var(--jp-layout-color1));
+  --ft-accent:var(--jp-brand-color1); --ft-action:var(--jp-accept-color-normal); --ft-on-action:#fff;
+  --ft-danger:color-mix(in srgb,var(--jp-error-color1) 86%,var(--jp-ui-font-color0)); --ft-success:var(--jp-success-color1);
+  --ft-added:color-mix(in srgb,var(--jp-success-color1) 14%,var(--jp-layout-color1));
+  --ft-removed:color-mix(in srgb,var(--jp-error-color1) 12%,var(--jp-layout-color1));
+  --ft-shadow:0 1px 2px rgba(0,0,0,.10),0 6px 20px rgba(0,0,0,.12);
+  /* Motion */
+  --ft-fast:120ms; --ft-base:180ms; --ft-ease:cubic-bezier(.2,0,0,1);
+}
+@media (pointer:coarse),(max-width:700px){:root{--ft-button:36px;--ft-control:36px;--ft-header:40px;--ft-control-compact:36px;--ft-icon:18px;--ft-text-body:13px}}
+@media (prefers-reduced-motion:reduce){:root{--ft-fast:0ms;--ft-base:0ms}}

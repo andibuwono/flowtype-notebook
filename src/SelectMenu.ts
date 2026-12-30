@@ -1,4 +1,4 @@
-import {caretDownIcon,checkIcon} from '@jupyterlab/ui-components';
+import {icon} from './icons/icons';
 let sequence=0;
 /** Themed single-select UI with a native select retained as the settings model. */
 export class SelectMenu {
@@ -10,10 +10,10 @@ export class SelectMenu {
   private active=0;private opened=false;private disposed=false;private search='';private searched=0;
   constructor(private select:HTMLSelectElement){
     const name=select.getAttribute('aria-label')??'Choose an option';
-    this.node.className='ft-select-menu';if(select.classList.contains('ft-mobile-connections'))this.node.classList.add('ft-mobile-select-shell');this.button.type='button';this.button.className='ft-select-trigger';
+    this.node.className='ft-select-menu';this.button.type='button';this.button.className='ft-input ft-select-trigger';
     this.button.setAttribute('role','combobox');this.button.setAttribute('aria-label',name);this.button.setAttribute('aria-haspopup','listbox');this.button.setAttribute('aria-expanded','false');
-    this.list.id=`ft-select-list-${++sequence}`;this.button.id=`ft-select-trigger-${sequence}`;const parentLabel=select.closest('label');if(parentLabel)parentLabel.htmlFor=this.button.id;this.list.className='ft-select-options';this.list.setAttribute('role','listbox');this.list.setAttribute('aria-label',name);this.list.hidden=true;
-    this.button.setAttribute('aria-controls',this.list.id);const arrow=caretDownIcon.element({height:'16px',width:'16px'});arrow.classList.add('ft-select-arrow');arrow.setAttribute('aria-hidden','true');this.button.append(this.label,arrow);
+    this.list.id=`ft-select-list-${++sequence}`;this.button.id=`ft-select-trigger-${sequence}`;const parentLabel=select.closest('label');if(parentLabel)parentLabel.htmlFor=this.button.id;this.list.className='ft ft-popup ft-select-options';this.list.setAttribute('role','listbox');this.list.setAttribute('aria-label',name);this.list.hidden=true;
+    this.button.setAttribute('aria-controls',this.list.id);this.button.append(this.label,icon('expand'));
     select.replaceWith(this.node);select.hidden=true;select.tabIndex=-1;select.setAttribute('aria-hidden','true');select.removeAttribute('aria-label');this.node.append(select,this.button);
     this.button.addEventListener('click',()=>this.opened?this.close():this.open());
     this.button.addEventListener('keydown',this.keyboard);
@@ -25,11 +25,8 @@ export class SelectMenu {
   }
   private syncLabel():void{
     const full=this.select.selectedOptions[0]?.label??'Choose…';
-    const compact=this.select.classList.contains('ft-managed-context-select')&&matchMedia('(max-width:700px),(pointer:coarse)').matches;
-    const names:Record<string,string>={off:'Selected',previous:'Previous',surrounding:'Nearby',whole:'Notebook'};
-    this.label.textContent=compact?(names[this.select.value]??full):full;
+    this.label.textContent=full;
     this.button.disabled=this.select.disabled;this.button.setAttribute('aria-description',`Selected: ${full}`);
-    this.node.hidden=this.select.classList.contains('ft-mobile-connections')&&!matchMedia('(max-width:700px)').matches;
   }
   sync=():void=>{if(this.disposed)return;this.syncLabel();if(this.opened){if(this.select.disabled)this.close();else this.paint();}};
   private open():void{if(this.disposed||this.select.disabled)return;this.active=Math.max(0,this.select.selectedIndex);this.opened=true;this.button.setAttribute('aria-expanded','true');(this.select.closest('.jp-Dialog-content')??document.body).append(this.list);this.list.hidden=false;this.paint();this.position();}
@@ -37,7 +34,7 @@ export class SelectMenu {
     this.list.replaceChildren();
     for(const [index,option] of [...this.select.options].entries()){
       const row=document.createElement('div');row.id=`${this.list.id}-${index}`;row.className='ft-select-option';row.setAttribute('role','option');row.setAttribute('aria-selected',String(option.selected));row.setAttribute('aria-disabled',String(option.disabled));row.dataset.active=String(index===this.active);
-      const check=checkIcon.element({height:'16px',width:'16px'});check.setAttribute('aria-hidden','true');row.append(check,document.createTextNode(option.label));row.addEventListener('pointerdown',event=>event.preventDefault());row.addEventListener('click',()=>this.choose(index));this.list.append(row);
+      row.append(icon('accept'),document.createTextNode(option.label));row.addEventListener('pointerdown',event=>event.preventDefault());row.addEventListener('click',()=>this.choose(index));this.list.append(row);
     }
     this.button.setAttribute('aria-activedescendant',`${this.list.id}-${this.active}`);this.list.children[this.active]?.scrollIntoView({block:'nearest'});
   }

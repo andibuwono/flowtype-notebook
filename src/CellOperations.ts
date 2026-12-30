@@ -8,6 +8,8 @@ export const structuralEdit=(edit?:CellEdit):boolean=>!!(edit?.delete||edit?.ins
 export function newCells(value:unknown):NewCell[]{
  if(!Array.isArray(value)||!value.length||value.length>4)throw new Error('Insert between one and four cells beside each selected anchor.');
  return value.map(cell=>{
+  // Some models repeat edit fields on a new cell. A note or an empty list there changes nothing.
+  if(cell&&typeof cell==='object')cell=Object.fromEntries(Object.entries(cell).filter(([key,item])=>!(key==='note'&&typeof item==='string'||['insertBefore','insertAfter'].includes(key)&&Array.isArray(item)&&!item.length)));
   if(!cell||!['code','markdown'].includes(cell.type)||typeof cell.source!=='string'||cell.source.length>128000||Object.keys(cell).some(key=>!['type','source'].includes(key)))throw new Error('A new cell needs only type (code or markdown) and source. IDs and metadata are assigned locally.');
   return {type:cell.type,source:cell.source};
  });
@@ -42,4 +44,3 @@ export function structuralSnapshot(before:CellJSON[],after:CellJSON[]):Structura
 export function assertStructuralRevert(snapshot:StructuralSnapshot,current:readonly CellJSON[]):void{
  if(JSON.stringify(current)!==JSON.stringify(snapshot.after))throw new Error('Notebook cells, metadata or outputs changed after this structural edit. Use notebook Undo or review the current notebook.');
 }
-export const CELL_STRUCTURE_GUIDANCE='Cell operations: for whole-cell targets only, an edit may include insertBefore and/or insertAfter arrays of {type:"code"|"markdown",source:"new cell source"}, at most four cells per array. Use the selected target id as the anchor; never invent new IDs or metadata. Set delete:true to remove that selected whole cell; omit source and changes for deletion. An insertion-only entry may omit source and changes to preserve its anchor. Omitted targets stay unchanged for a structural proposal. All operations are previews requiring user Apply. Do not delete cells unless requested or clearly necessary to the task; preserve unrelated source and outputs. Do not move cells or change existing cell types. Text selections allow source edits only.';

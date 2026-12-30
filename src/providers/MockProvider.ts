@@ -44,7 +44,9 @@ export class MockProvider implements CompletionProvider {
           '2. The middle expression combines those values.',
           '3. The final line exposes the result for the next cell.',
           '### Watch out',
-          'Empty or missing inputs can still raise an error; check the actual code before relying on this explanation.'
+          'Empty or missing inputs can still raise an error; check the actual code before relying on this explanation.',
+          '### Cell summaries',
+          ...targets.map(target=>`- @cell ${(target as {cell?:number}).cell??1}: Cell ${(target as {cell?:number}).cell??1} defines the working values used by the later lines.`)
         ].join('\n\n');
       } else {
         text=JSON.stringify({edits:targets.map(target=>{

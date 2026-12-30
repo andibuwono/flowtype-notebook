@@ -1,5 +1,6 @@
 import {it,expect} from 'vitest';
-import {captureTargets,parseEdits,replacedCell,askPrompt,askSystemPrompt,partialEdits} from '../src/notebookEdits';
+import {captureTargets,parseEdits,replacedCell,askPrompt,partialEdits} from '../src/notebookEdits';
+import {notebookAskSystem} from '../src/AskPrompts';
 import {applyExactChanges,editResponseSchema} from '../src/AskEdits';
 import {lineDiff} from '../src/diff';
 const longSource='value = 1\n'+'# unchanged context\n'.repeat(3000);
@@ -7,7 +8,7 @@ const targets=()=>captureTargets([{id:'large',type:'code',source:longSource},{id
 it('resolves only changed cell IDs, retaining all unmodified text and omitted cells',()=>{
  const selected=targets(),proposal=JSON.stringify({edits:[{id:'large',changes:[{find:'value = 1',replace:'value = 2'}]}]});
  const result=parseEdits(proposal,selected);expect(result).toEqual([{id:'large',source:longSource.replace('value = 1','value = 2')}]);expect(selected[0].source).toBe(longSource);expect(selected[1].source).toBe('# Keep this');
- expect(parseEdits('{"edits":[]}',selected)).toEqual([]);expect(askSystemPrompt(selected)).toContain('ONLY changed');expect(editResponseSchema(selected).properties.edits.minItems).toBe(0);
+ expect(parseEdits('{"edits":[]}',selected)).toEqual([]);expect(notebookAskSystem('edit',selected)).toContain('ONLY changed');expect(editResponseSchema(selected).properties.edits.minItems).toBe(0);
 });
 it('applies non-overlapping anchors against the original selection rather than sequentially matching replacements',()=>{
  expect(applyExactChanges('alpha beta gamma',[{find:'gamma',replace:'last'},{find:'alpha',replace:'beta'}])).toBe('beta beta last');

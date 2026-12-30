@@ -11,6 +11,8 @@ export class OctaProvider extends OpenAICompatibleProvider {
   }
   protected requestParameters(): Record<string, unknown> {
     return {
+      // OCTA can replay a cached stream with missing, reordered or duplicated text.
+      cache: { "no-cache": true },
       ...this.reasoningParameters(),
       ...(this.config.streaming
         ? { stream_options: { include_usage: true } }

@@ -1,7 +1,7 @@
 import type {UsageLedger} from './UsageLedger';
 import {normalizeGuidance,STARTER_SKILLS,type Guidance} from './Guidance';
 import {DEFAULT_MODEL_WINDOW,MAX_MODEL_WINDOW,MAX_ASK_CONTEXT} from './ContextBudget';
-import {defaultPiiRules,validatePiiRules} from './privacy/RegexRules';
+import {DEFAULT_PII_RULES,defaultPiiRules,validatePiiRules} from './privacy/RegexRules';
 import {PRIVACY_DEFAULTS,type PrivacySettings,type PrivateTerms} from './privacy/PII';
 import {PrivacyProvider} from './privacy/PrivacyProvider';
 import type { AskContextScope } from './AskNotebookContext';
@@ -15,7 +15,7 @@ import { ProviderError,type CompletionProvider,type ProviderConfig } from './pro
 import { MockProvider } from './providers/MockProvider';
 import { REMEMBER_MS,type KeyVault } from './KeyVault';
 
-export const CONNECTION_OPTION_KEYS=['enabled','contextWindow','askEngine','askContextScope','askContextTokens','libraryPaths','delay','minimumCharacters','before','after','maxTokens','temperature','streaming','kernelHints','neighborCells','contextTokens','contextCells','reasoningMode','inlineReasoningMode'] as const;
+export const CONNECTION_OPTION_KEYS=['enabled','contextWindow','askEngine','askModel','askContextScope','askContextTokens','libraryPaths','delay','minimumCharacters','before','after','maxTokens','temperature','streaming','kernelHints','includeOutputs','neighborCells','contextTokens','contextCells','reasoningMode','inlineReasoningMode','inlineModel'] as const;
 export type ConnectionOptions=Pick<Settings,typeof CONNECTION_OPTION_KEYS[number]>;
 export interface ConnectionProfile extends ConnectionOptions {
   id:string;name:string;requiresKey?:boolean;provider:ProviderId;baseURL:string;model:string;headers:Record<string,string>;contextWindow:number;
@@ -24,12 +24,12 @@ export type AuthTarget=CredentialTarget & {model?:string;headers?:Record<string,
 export type CredentialTarget=Pick<Settings,'provider'|'baseURL'> & {activeConnectionId?:string};
 export interface Settings extends PrivacySettings,Guidance {
   activeConnectionId:string;connections:ConnectionProfile[];
-  contextWindow:number;askEngine:'direct'|'pi';
+  contextWindow:number;askEngine:'direct'|'pi';askModel:string;inlineModel:string;
   askContextScope:AskContextScope; askContextTokens:number; libraryPaths:string[]; enabled:boolean; provider:ProviderId; baseURL:string; model:string; headers:Record<string,string>;
   delay:number; minimumCharacters:number; before:number; after:number; maxTokens:number;
-  temperature:number; streaming:boolean; kernelHints:boolean; neighborCells:boolean; contextTokens:number; contextCells:number; reasoningMode:ProviderConfig['reasoningMode']; inlineReasoningMode:'inherit'|NonNullable<ProviderConfig['reasoningMode']>;
+  temperature:number; streaming:boolean; kernelHints:boolean; includeOutputs:boolean; neighborCells:boolean; contextTokens:number; contextCells:number; reasoningMode:ProviderConfig['reasoningMode']; inlineReasoningMode:'inherit'|NonNullable<ProviderConfig['reasoningMode']>;
 }
-export const DEFAULTS:Settings={...PRIVACY_DEFAULTS,preferences:'',skills:STARTER_SKILLS,activeConnectionId:'',connections:[],contextWindow:DEFAULT_MODEL_WINDOW,askEngine:'pi',askContextScope:'whole',askContextTokens:4000,libraryPaths:[],enabled:true,provider:'openai-compatible',baseURL:'',model:'',headers:{},delay:500,minimumCharacters:10,before:2000,after:300,maxTokens:4096,temperature:0.2,streaming:true,kernelHints:false,neighborCells:true,contextTokens:2000,contextCells:12,reasoningMode:'auto',inlineReasoningMode:'inherit'};
+export const DEFAULTS:Settings={...PRIVACY_DEFAULTS,preferences:'',skills:STARTER_SKILLS,activeConnectionId:'',connections:[],contextWindow:DEFAULT_MODEL_WINDOW,askEngine:'pi',askModel:'',inlineModel:'',askContextScope:'whole',askContextTokens:4000,libraryPaths:[],enabled:true,provider:'openai-compatible',baseURL:'',model:'',headers:{},delay:500,minimumCharacters:10,before:2000,after:300,maxTokens:4096,temperature:0.2,streaming:true,kernelHints:false,includeOutputs:false,neighborCells:true,contextTokens:2000,contextCells:12,reasoningMode:'auto',inlineReasoningMode:'inherit'};
 /** Explicit UI debug switch: ?flowtypeMock=1/0 or a localStorage override. */
 export function debugProviderEnabled():boolean {
   try {
@@ -47,8 +47,9 @@ export {PRESETS};
 export function normalizeSettings(value:Record<string,unknown>):Settings {
   const settings={...DEFAULTS,...value,...normalizeGuidance(value)} as Settings;
   if(!Object.hasOwn(PRESETS,settings.provider))settings.provider='openai-compatible';
-  for(const key of ['baseURL','model'] as const)if(typeof settings[key]!=='string')settings[key]='';
-  for(const key of ['enabled','streaming','kernelHints','neighborCells','piiEnabled','piiEmail','piiPhone','piiIP'] as const)if(typeof settings[key]!=='boolean')settings[key]=DEFAULTS[key];
+  for(const key of ['baseURL','model','askModel','inlineModel'] as const)if(typeof settings[key]!=='string')settings[key]='';
+  for(const key of ['askModel','inlineModel'] as const)settings[key]=settings[key].trim().slice(0,200);
+  for(const key of ['enabled','streaming','kernelHints','includeOutputs','neighborCells','piiEnabled','piiEmail','piiPhone','piiIP'] as const)if(typeof settings[key]!=='boolean')settings[key]=DEFAULTS[key];
   for(const [key,min,max] of [['delay',100,5000],['minimumCharacters',0,100],['before',0,16000],['after',0,4000],['maxTokens',1,16000],['temperature',0,2],['contextWindow',1024,MAX_MODEL_WINDOW],['askContextTokens',0,MAX_ASK_CONTEXT],['contextTokens',0,8000],['contextCells',0,64]] as const) {
     const n=Number(settings[key]);settings[key]=Number.isFinite(n)?Math.max(min,Math.min(max,n)):DEFAULTS[key];
     if(key!=='temperature')settings[key]=Math.floor(settings[key]);
@@ -58,7 +59,12 @@ export function normalizeSettings(value:Record<string,unknown>):Settings {
   if(!['inherit','auto','provider-default','low','disabled'].includes(settings.inlineReasoningMode))settings.inlineReasoningMode='inherit';
   if(!['off','previous','surrounding','whole'].includes(settings.askContextScope))settings.askContextScope=DEFAULTS.askContextScope;
   if(!['direct','pi'].includes(settings.askEngine))settings.askEngine=DEFAULTS.askEngine;
-  settings.piiRules=value.piiRules===undefined?defaultPiiRules(settings):validatePiiRules(value.piiRules);
+  const piiRules=value.piiRules===undefined?defaultPiiRules(settings):validatePiiRules(value.piiRules);
+  // Older saved rule sets predate built-in Order numbers. Add it enabled unless the user truly has no default rules.
+  if(value.piiRules!==undefined&&!piiRules.some(rule=>rule.name==='ORDER_NUMBERS')&&piiRules.some(rule=>DEFAULT_PII_RULES.some(item=>item.name===rule.name))){
+    const order=DEFAULT_PII_RULES.find(item=>item.name==='ORDER_NUMBERS');if(order)piiRules.push({...order});
+  }
+  settings.piiRules=piiRules;
   settings.libraryPaths=libraryPaths(settings.libraryPaths);
   settings.connections=normalizeConnections(value.connections,settings);
   settings.activeConnectionId=typeof value.activeConnectionId==='string'?value.activeConnectionId:'';
@@ -96,7 +102,8 @@ export function normalizeConnections(value:unknown,fallback:Settings=DEFAULTS):C
     const options={...connectionOptions(fallback)} as Record<string,unknown>;
     for(const key of CONNECTION_OPTION_KEYS)if(item[key]!==undefined)options[key]=item[key];
     for(const [key,min,max] of [['delay',100,5000],['minimumCharacters',0,100],['before',0,16000],['after',0,4000],['maxTokens',1,16000],['temperature',0,2],['contextWindow',1024,MAX_MODEL_WINDOW],['askContextTokens',0,MAX_ASK_CONTEXT],['contextTokens',0,8000],['contextCells',0,64]] as const){const value=Number(options[key]);options[key]=Number.isFinite(value)?Math.max(min,Math.min(max,key==='temperature'?value:Math.floor(value))):fallback[key];}
-    for(const key of ['enabled','streaming','kernelHints','neighborCells'] as const)if(typeof options[key]!=='boolean')options[key]=fallback[key];
+    for(const key of ['askModel','inlineModel'] as const)options[key]=typeof options[key]==='string'?String(options[key]).trim().slice(0,200):'';
+    for(const key of ['enabled','streaming','kernelHints','includeOutputs','neighborCells'] as const)if(typeof options[key]!=='boolean')options[key]=fallback[key];
     if(!['direct','pi'].includes(String(options.askEngine)))options.askEngine=fallback.askEngine;
     if(!['off','previous','surrounding','whole'].includes(String(options.askContextScope)))options.askContextScope=fallback.askContextScope;
     if(!['auto','provider-default','low','disabled'].includes(String(options.reasoningMode)))options.reasoningMode=fallback.reasoningMode;
@@ -155,6 +162,15 @@ export class SessionSecrets {
     } catch {/* Legacy migration is best-effort and never blocks activation. */}
   }
   remembered(settings:CredentialTarget):boolean{const expiresAt=this.expiresAt.get(credentialScope(settings));return expiresAt!==undefined && expiresAt>Date.now();}
+  /** Sliding expiry: a genuinely used remembered key stays for 7 days after last use. */
+  touch(settings:CredentialTarget):void {
+    const scope=credentialScope(settings),key=this.keys.get(scope),expiresAt=this.expiresAt.get(scope),now=Date.now();
+    if(!key||expiresAt===undefined)return;
+    if(expiresAt<=now){this.keys.delete(scope);this.expiresAt.delete(scope);try{void this.vault?.remove(scope).catch(()=>{});}catch{}return;}
+    if(expiresAt-now>REMEMBER_MS-5*60*1000)return;
+    const next=now+REMEMBER_MS;this.expiresAt.set(scope,next);
+    try{void this.vault?.save(scope,key,next,settings.activeConnectionId).catch(()=>{});}catch{/* Session key still works if persistence fails. */}
+  }
   get(settings:CredentialTarget):string {
     const scope=credentialScope(settings),expiresAt=this.expiresAt.get(scope);
     if(expiresAt!==undefined && expiresAt<=Date.now()){this.keys.delete(scope);this.expiresAt.delete(scope);try{void this.vault?.remove(scope).catch(()=>{});}catch{}return '';}
@@ -188,7 +204,11 @@ export function browserKeyStorage():Storage|undefined {
   try{return window.localStorage;}catch{return undefined;}
 }
 export class Usage {
-  requests=0;input=0;output=0;reasoning=0;reported=0;lastError='';
+  requests=0;input=0;output=0;reasoning=0;reported=0;
+  /** The latest problem, with its time, so an old one does not look current. */
+  lastErrorAt=0;private problem='';
+  get lastError():string{return this.problem;}
+  set lastError(message:string){this.problem=message;this.lastErrorAt=Date.now();}
   constructor(readonly ledger?:UsageLedger){}
   request(settings:Settings):void{
     this.requests++;
@@ -198,18 +218,24 @@ export class Usage {
     this.input+=usage.inputTokens;this.output+=usage.outputTokens;this.reasoning+=usage.reasoningTokens ?? 0;this.reported++;
   };
 }
-export function makeProvider(settings:Settings,secrets:SessionSecrets,usage:Usage,terms?:PrivateTerms,allowUnavailable=false):CompletionProvider {
+function buildProvider(settings:Settings,secrets:SessionSecrets,usage:Usage,terms:PrivateTerms|undefined,allowUnavailable:boolean,model:string,reasoningMode:ProviderConfig['reasoningMode']|undefined):CompletionProvider {
   if(debugProviderEnabled())return new MockProvider();
   const apiKey=secrets.get(settings);
   const checkAuthentication=()=>{if(secrets.get(settings)!==apiKey)throw new ProviderError('configuration','Connection credentials changed. Start a new request.');const issue=connectionIssue(settings,secrets);if(issue==='none')throw new ProviderError('configuration','Add a connection in FlowType Notebook Settings to get started.');if(issue==='key-needed')throw new ProviderError('authentication','Enter the API key for this connection in FlowType Notebook Settings.');if(issue==='rejected')throw new ProviderError('authentication','This connection is paused because its key was rejected or access was denied. Update the key or check connection in FlowType Notebook Settings.');};
   if(!allowUnavailable)checkAuthentication();
-  const config:ProviderConfig={...settings,id:settings.provider,apiKey,onRequest:()=>usage.request(settings),onUsage:tokens=>{usage.record(tokens);usage.ledger?.note(settings.activeConnectionId||'legacy',tokens);},checkAuthentication:allowUnavailable?undefined:checkAuthentication,onAuthenticationError:status=>{if(secrets.get(settings)===apiKey)secrets.reject(settings,status);}};
+  const config:ProviderConfig={...settings,id:settings.provider,model,reasoningMode:reasoningMode??settings.reasoningMode,apiKey,onRequest:()=>{secrets.touch(settings);usage.request(settings);},onUsage:tokens=>{usage.record(tokens);usage.ledger?.note(settings.activeConnectionId||'legacy',tokens);},checkAuthentication:allowUnavailable?undefined:checkAuthentication,onAuthenticationError:status=>{if(secrets.get(settings)===apiKey)secrets.reject(settings,status);}};
   validateConfig(config);
   const base=settings.provider==='octa'?new OctaProvider(config):settings.provider==='openrouter'?new OpenRouterProvider(config):settings.provider==='opencode-go'?new OpenCodeGoProvider(config):new OpenAICompatibleProvider(config);
   return new PrivacyProvider(base,{piiEnabled:settings.piiEnabled,piiEmail:settings.piiEmail,piiPhone:settings.piiPhone,piiIP:settings.piiIP,piiRules:settings.piiRules},terms,config.apiKey);
 }
 
+export function makeProvider(settings:Settings,secrets:SessionSecrets,usage:Usage,terms?:PrivateTerms,allowUnavailable=false):CompletionProvider {
+  const model=(settings.askModel??'').trim()||settings.model;
+  return buildProvider(settings,secrets,usage,terms,allowUnavailable,model,settings.reasoningMode);
+}
+
 export function makeInlineProvider(settings:Settings,secrets:SessionSecrets,usage:Usage,terms?:PrivateTerms):CompletionProvider {
   const reasoningMode=settings.inlineReasoningMode==='inherit'?settings.reasoningMode:settings.inlineReasoningMode;
-  return makeProvider({...settings,reasoningMode},secrets,usage,terms);
+  const model=(settings.inlineModel??'').trim()||settings.model;
+  return buildProvider(settings,secrets,usage,terms,false,model,reasoningMode);
 }
