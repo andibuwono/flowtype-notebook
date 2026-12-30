@@ -21,7 +21,6 @@ ui-artifacts/
 # Local design previews, implementation notes and live-test tooling
 HANDOVER.md
 design/
-docs/0.2-IMPLEMENTATION.md
 scripts/live-ask.py
 scripts/live-quality.py
 scripts/octa-gateway.mjs

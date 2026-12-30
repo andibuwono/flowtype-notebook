@@ -359,3 +359,36 @@
   .ft-settings .ft-mobile-inuse{display:inline}
   .ft-settings .ft-split>.ft-main>.ft-connection-head:not(.ft-renaming){display:none}
 }
+
+/* 0.2 preview parity: open rule/skill header stays white with visible title/meta; touch controls 36px. */
+.ft-settings .ft-lines>.ft-line[data-open=true]{background:var(--ft-surface)}
+.ft-settings .ft-guidance-editor .ft-line[data-open=true]>:first-child{visibility:visible}
+.ft-settings .ft-lines>.ft-line[data-open=true] b{color:var(--ft-ink)}
+@media (max-width:700px),(max-height:500px) and (pointer:coarse){
+  .ft-settings>.ft-head{--ft-header:40px;padding:0 4px 0 10px}
+  .ft-settings>.ft-head .ft-btn.icon{width:36px;height:36px}
+  .ft.ft-settings .ft-head .ft-tab,.ft-settings-tabs .ft-tab{height:36px;min-height:36px;min-width:36px;padding:0 8px;font-size:12px}
+  .ft-settings .ft-input,.ft-settings select.ft-input{height:36px!important;min-height:36px;font-size:13px}
+  .ft-settings .ft-choice,.ft-settings .ft-line,.ft-settings .ft-item,.ft-settings .ft-rule-enabled,.ft-settings .ft-skill-item,.ft-settings .ft-lines>.ft-line,.ft-settings .ft-split>aside .ft-item,.ft-settings .ft-split>aside .ft-add-connection,.ft-settings .ft-split>aside .ft-connection-row>.ft-btn{min-height:36px}
+  .ft-settings .ft-btn:not(.icon),.ft-settings .ft-lines>.ft-line>.ft-btn,.ft-settings .ft-skill-presets .ft-line>.ft-btn,.ft-settings .ft-guidance-assist .ft-row>.ft-btn,.ft-settings .ft-split>aside .ft-connection-row>.ft-btn{height:36px;min-height:36px;font-size:13px}
+  .ft-settings .ft-btn.icon{width:36px;height:36px}
+  .ft-settings .ft-secret-control>.ft-btn,.ft-settings .ft-model-control>.ft-btn{height:32px!important;min-height:32px;width:32px;padding:0}
+  .ft-settings .ft-skill-presets .ft-line{min-height:40px}
+  .ft-settings .ft-editor-body details>summary,.ft-settings .ft-editor-body .ft-choice{min-height:36px}
+  .ft-dialog .jp-Dialog-footer{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+  .ft-dialog .jp-Dialog-footer .jp-Dialog-button{min-height:36px;height:36px;font-size:13px}
+  .ft-settings .ft-sub .ft-tab{height:36px}
+}
+
+/* Mobile usage rows mirror the compact preview cards; desktop keeps the table. */
+.ft-settings .ft-usage-rows{display:none}
+.ft-settings .ft-history-empty>aside{padding:12px 14px;border-right:1px solid var(--ft-line);color:var(--ft-ink-quiet);font-size:11px}
+@media (max-width:700px),(max-height:500px) and (pointer:coarse){
+  .ft-settings .ft-usage{display:none}
+  .ft-settings .ft-usage-rows{display:grid;gap:6px;min-width:0}
+  .ft-settings .ft-usage-row{display:grid;gap:3px;padding:8px 10px;border:1px solid var(--ft-line);border-radius:var(--ft-radius-control);background:var(--ft-surface);min-width:0}
+  .ft-settings .ft-usage-row>b{font-weight:var(--ft-weight-strong);color:var(--ft-ink)}
+  .ft-settings .ft-usage-row>span{font-size:11px;color:var(--ft-ink-quiet);overflow-wrap:anywhere}
+  .ft-settings .ft-history-empty>aside{display:none}
+  .ft-settings .ft-history-empty>.ft-main{padding:10px}
+}

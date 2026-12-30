@@ -49,11 +49,12 @@ The smoke test uses synthetic API responses. Stop the fixture when finished. Add
 
 - `scripts/ask-streaming-smoke.py` — streamed Ask/Explain, validation, stop and error paths.
 - `scripts/file-editor-smoke.py` — desktop and `FLOWTYPE_PHONE=1` file Ask/Explain/apply.
+- `scripts/file-context-smoke.py` — other file text is sent only after choosing it; also `FLOWTYPE_PHONE=1`.
 - `scripts/companion-files-smoke.py` — companion module + requirements + cell review/apply/undo (delete `helpers.py` / `requirements.txt` on the fixture first).
 - `scripts/inline-engine-smoke.py`, `scripts/kernel-hints-smoke.py` — inline suggestion flows.
-- Design previews: `node design/build.mjs`; keep `design/blocks.html` and `design/block-mobile.html` 1:1 with implementation.
+- Design previews: `node design/build.mjs`; keep `design/blocks.html` and `design/block-mobile.html` 1:1 with implementation. `design/` and `ui-artifacts/` are local development references only and stay ignored.
 
-See `HANDOVER.md` for current test server ports, latest wheel hash and pending work.
+Local-only `HANDOVER.md` (ignored) tracks current test server ports, wheel hash and pending work for this workspace; it is not part of the repository or release candidate.
 
 Keep the native completion menu usable while a FlowType Notebook ghost is visible. Test Tab → Esc → Alt+Enter, Enter on an indented blank line, and acceptance before existing whitespace. Check the accepted cell text and undo behavior alongside the ghost.
 

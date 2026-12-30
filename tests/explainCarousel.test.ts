@@ -1,4 +1,4 @@
-import {explanationEntries,fallbackExplainSummaries,parseExplainSummaries,summarySentenceForCell} from '../src/ExplainCarousel';
+import {explanationEntries,fallbackExplainSummaries,parseChunkSummaries,parseExplainSummaries,summarySentenceForCell,summarySentenceForChunk} from '../src/ExplainCarousel';
 import {describe,expect,it} from 'vitest';
 
 describe('Explain per-cell summaries',()=>{
@@ -23,5 +23,13 @@ describe('Explain per-cell summaries',()=>{
     const body='Cell 2 totals the orders. Cell 3 passes an empty list and fails with ZeroDivisionError.';
     expect(summarySentenceForCell(body,3)).toBe('Cell 3 passes an empty list and fails with ZeroDivisionError.');
     expect(fallbackExplainSummaries(body,[2,3]).get(2)).toContain('totals the orders');
+  });
+  it('extracts per-chunk summaries for file explanations and falls back to the answer sentence',()=>{
+    const markdown=['@chunk 1 updates the helper. @chunk 2 handles empty totals.','','### Chunk summaries','- @chunk 1: Adds the empty-order guard.','- **Chunk 2**: Returns an empty Series before sorting.',''].join('\n');
+    const {body,summaries}=parseChunkSummaries(markdown);
+    expect(body).toBe('@chunk 1 updates the helper. @chunk 2 handles empty totals.');
+    expect(summaries.get(1)).toBe('Adds the empty-order guard.');
+    expect(summaries.get(2)).toBe('Returns an empty Series before sorting.');
+    expect(summarySentenceForChunk('Chunk 2 guards against an empty store. Chunk 1 keeps rows.',2)).toContain('guards against');
   });
 });

@@ -3,12 +3,12 @@ import type {AskSurface} from './AskSurface';
 import {activityLabel} from './AskSurface';
 import {partialEditPayload} from './AskEdits';
 import {askIntentInstruction,type AskIntent} from './AskIntent';
-import {explanationInstruction,type AskClarification,type AskPlan,type AskResponse} from './AskSidekick';
+import {explanationInstruction,refineInstruction,type AskClarification,type AskPlan,type AskResponse} from './AskSidekick';
 import {applyStage,cancelTask,createAskTask,discardStage,nextStage,planTask,recordUsage,remainingBudget,resolveClarification,stageReady,startStage,waitForClarification,type AskTaskState,type ClarificationAction,type StageStatus} from './AskTask';
 import {alignToInput} from './CellGeometry';
 import {structuralEdit,type CellOperationEntry,type NewCell} from './CellOperations';
 import {isCompact} from './Compact';
-import {CellStrip,counts,type StripCell,type StripState} from './CellStrip';
+import {CellStrip,counts,diffstat,type StripCell,type StripState} from './CellStrip';
 import {ChangeView,type Change} from './ChangeView';
 import {fileHunk,type CompanionFileReview,type CompanionReviewActions,type FileReview as CompanionFileProposal} from './CompanionFiles';
 import type {CodeReport} from './CodeCheck';
@@ -28,6 +28,7 @@ import {button,icon,iconButton,setButton} from './icons/icons';
 import {keycap} from './Keycap';
 import {changeList} from './LineReview';
 import {LiveMarkdown} from './LiveMarkdown';
+import {applyFisheyeDots} from './VerticalDots';
 import {editChangesTarget,partialEdits,replacedCell,type CellEdit,type Target} from './notebookEdits';
 import {SelectMenu} from './SelectMenu';
 import {StreamPreview} from './StreamPreview';
@@ -76,9 +77,10 @@ interface CompanionController {
   cancel:()=>void;
   notify:()=>void;
 }
+interface AppliedReview {target:Target;label:string;added:number;removed:number;summary:string}
 interface ModeView {
   progress:ReturnType<TaskProgress['snapshot']>;
-  nodes:Map<number,HTMLElement>;pending:Map<number,Pending>;outcomes:Map<string,StripState>;
+  nodes:Map<number,HTMLElement>;pending:Map<number,Pending>;outcomes:Map<string,StripState>;applied?:Map<number,AppliedReview>;
   answer?:string;pane?:HTMLElement;live:LiveMarkdown[];report?:CodeReport;ack:boolean;status:string;hint:string;request:string;
   workspace?:ExplainWorkspace;sources?:Map<number,ExplanationSource>;carousel?:ExplainCarousel;summaries?:Map<number,string>;
 }
@@ -119,6 +121,7 @@ export class ManagedAsk implements AskSurface {
   private warningAck=el('input');
   private errorHint=el('div','','ft-hint');
   private pending=new Map<number,Pending>();
+  private appliedReview=new Map<number,AppliedReview>();
   private outcomes=new Map<string,StripState>();
   private resultNodes=new Map<number,HTMLElement>();
   private changes=new Map<string,ChangeView>();
@@ -145,9 +148,26 @@ export class ManagedAsk implements AskSurface {
   private strip=new CellStrip(id=>void this.goToCell(id));
   private floating?:FloatingAsk;
   private work=el('div','','ft-work');
-  private reviewBox=el('div','','ft-review-list scrollpane');
-  private companionBox=el('div','','ft-review-list scrollpane ft-companion-review');
+  private reviewSummary=el('div','','ft-review-summary reviewsum');
+  private changeInfo=el('div','','ft-changeinfo changeinfo');
+  private changeInfoHead=el('div','','changeinfo-head');
+  private changeInfoTitle=el('b');
+  private changeInfoDiff=el('span','','ft-changeinfo-diff');
+  private changeInfoAction=el('span','','ft-changeinfo-action');
+  private changeInfoSummary=el('p','','changesummary');
+  private refineError=el('div','','ft-errorbox errorbox');
+  private refineErrorText=el('span');
+  private refining=false;
+  private refineErrorShown=false;
+  private reviewBox=el('div','','ft-review-list scrollpane reviewlist');
+  private companionBox=el('div','','ft-review-list scrollpane ft-companion-review comp-list');
   private companion?:CompanionController;
+  private visitCarousel=el('div','','ft-visit-carousel');
+  private visitCard=el('div','','ft-visit-card');
+  private visitFoot=el('div','','ft-visit-foot');
+  private citationCarousel=el('div','','ft-citation-carousel');
+  private citationCard=el('div','','ft-citation-card');
+  private citationFoot=el('div','','ft-citation-foot');
   private visitBar=el('div','','ft-visitbar');
   private visitHead=el('div','','ft-visit-head');
   private visitActions=el('div','','ft-visit-actions');
@@ -183,6 +203,7 @@ export class ManagedAsk implements AskSurface {
   private activeChange=0;
   private reviewSignature='';
   private touchStartY?:number;
+  private touchScroll?:HTMLElement;
   private taskCard=el('section','','ft-task-card');
   private homeCell?:HTMLElement;
   private taskDot=el('span','','ft-dot');
@@ -268,6 +289,8 @@ export class ManagedAsk implements AskSurface {
     this.setIntent('edit');
     this.prompt.addEventListener('input',()=>{this.drafts[this.intent]=this.prompt.value;this.updateActions();});
     this.node.addEventListener('keydown',this.shortcut);
+    this.options.panel.content.selectionChanged.connect(this.syncExplainSelection);
+    this.options.panel.content.activeCellChanged.connect(this.syncExplainSelection);
     const contextChanged=()=>{this.clearResults();this.dropViews();this.status.textContent='';this.paintOutputs();};
     this.contextScope.addEventListener('change',contextChanged);this.includeOutputs.addEventListener('change',contextChanged);
     document.addEventListener('keydown',this.escape,true);
@@ -297,14 +320,20 @@ export class ManagedAsk implements AskSurface {
     this.outputToggle.addEventListener('click',()=>{this.includeOutputs.checked=!this.includeOutputs.checked;this.includeOutputs.dispatchEvent(new Event('change'));});
     composer.options.prepend(this.connectionChip,context,this.outputToggle,this.privacyChip,this.guidanceMenu.node);
     this.paintOutputs();
-    this.discardButton.addEventListener('click',()=>this.close());this.applyButton.addEventListener('click',()=>this.acceptAll());
+    this.discardButton.addEventListener('click',()=>{
+      if(this.pending.size&&this.appliedReview.size){
+        for(const entry of [...this.pending.values()]){this.pending.delete(entry.target.index);this.removeResult(entry.target.index);this.outcomes.set(entry.target.id,'discarded');}
+        this.appliedReview.clear();this.close();return;
+      }
+      this.close();
+    });this.applyButton.addEventListener('click',()=>this.acceptAll());
     this.applyButton.dataset.reviewApply='';this.applyButton.setAttribute('aria-keyshortcuts','Control+Shift+Enter Meta+Shift+Enter');
     this.copyButton.setAttribute('aria-label','Copy');this.copyButton.title='Copy the explanation';this.copyButton.addEventListener('click',()=>void this.copyAnswer());
     this.backToExplanation.hidden=true;this.backToExplanation.addEventListener('click',()=>void this.restoreExplanation());
     this.planNext.addEventListener('click',()=>{if(this.task?.phase==='review'&&this.task.activeStage<0)this.startTaskStage(0);else this.nextTaskStage();});
     this.planStop.addEventListener('click',()=>this.cancelStagedTask());
     this.clarificationSkip.addEventListener('click',()=>this.submitClarification('skip'));this.clarificationContinue.addEventListener('click',()=>this.submitClarification('continue'));
-    composer.actions.append(this.backToExplanation,this.copyButton,this.discardButton,this.planStop,this.clarificationSkip,this.applyButton,this.staleFooterRefresh,this.planNext,this.clarificationContinue);
+    composer.actions.replaceChildren(this.composer.clear,this.copyButton,this.discardButton,this.generateButton,this.planStop,this.clarificationSkip,this.applyButton,this.staleFooterRefresh,this.planNext,this.clarificationContinue,this.backToExplanation);
 
     this.connectionBanner.hidden=true;this.connectionBanner.setAttribute('role','status');
     this.connectButton.addEventListener('click',()=>void this.openSettings());
@@ -352,30 +381,29 @@ export class ManagedAsk implements AskSurface {
     this.taskCard.append(this.activity,progress,this.recovery);this.work.append(this.strip.node);
     composer.foot.prepend(this.taskCard);
 
-    this.visitPrev.classList.add('ft-nav-up');
-    this.visitNav.append(this.visitPrev,this.visitLabel,this.visitNext);
-    this.visitPrev.addEventListener('click',()=>this.stepChange(-1));this.visitNext.addEventListener('click',()=>this.stepChange(1));
-    this.visitDots.hidden=true;
-    this.visitBar.hidden=true;this.visitBar.setAttribute('role','region');this.visitBar.setAttribute('aria-label','Viewing change');
+    this.visitDots.className='ft-vdots';this.visitDots.hidden=true;
+    this.visitBar.className='ft-visitbar visitbar';this.visitBar.hidden=true;this.visitBar.setAttribute('role','region');this.visitBar.setAttribute('aria-label','Viewing change');
     this.backToReview.addEventListener('click',()=>this.stopVisiting());
     this.visitDiscard.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(entry)this.cancelCell(entry.target);});
     this.visitApply.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(!entry)return;if(structuralEdit(entry.edit))this.acceptAll();else this.acceptCell(entry.target);});
-    this.visitReturn.addEventListener('click',()=>{const entry=this.visitingIndex===undefined?undefined:this.pending.get(this.visitingIndex);if(entry)void this.showCell(entry.target.id);});
-    this.visitHead.append(this.visitDots,this.visitTitle,this.visitMeta,this.visitNav,el('span','','ft-grow'),this.visitReturn);
-    this.visitActions.append(this.visitDiscard,this.visitApply,this.backToReview);
-    this.visitBar.append(this.visitHead,this.visitActions);
-    this.visitNote.hidden=true;
-    this.citationPrev.classList.add('ft-nav-up');
-    this.citationNav.append(this.citationPrev,this.citationLabel,this.citationNext);
-    this.citationPrev.addEventListener('click',()=>this.stepCitation(-1));this.citationNext.addEventListener('click',()=>this.stepCitation(1));
+    this.visitBar.append(this.visitTitle,this.visitMeta);
+    this.visitFoot.append(this.visitDiscard,this.visitApply,this.backToReview);
+    this.visitNote.hidden=false;
+    this.visitCard.append(this.visitBar,this.visitNote,this.visitFoot);
+    this.visitCarousel.hidden=true;this.visitCarousel.append(this.visitDots,this.visitCard);
+
     this.citationBack.addEventListener('click',()=>void this.restoreExplanation());
-    this.citationBar.hidden=true;this.citationBar.setAttribute('role','region');this.citationBar.setAttribute('aria-label','Viewing cited cell');
-    this.citationReturn.addEventListener('click',()=>{const visit=this.citationAt;if(!visit)return;const source=visit.sources[visit.index];if(source)void this.showCell(source.id);});
-    this.citationDots.hidden=true;this.citationDots.setAttribute('role','group');this.citationDots.setAttribute('aria-label','Cited cells');
-    this.citationHead.append(this.citationDots,this.citationTitle,this.citationMeta,this.citationNav,el('span','','ft-grow'),this.citationReturn);
-    this.citationActions.append(this.citationBack);
-    this.citationBar.append(this.citationHead,this.citationActions);
-    this.citationNote.hidden=true;
+    this.citationDots.className='ft-vdots ft-citation-dots';this.citationDots.hidden=true;this.citationDots.setAttribute('role','group');this.citationDots.setAttribute('aria-label','Cited cells');
+    this.citationBar.className='ft-visitbar visitbar ft-citation-bar';this.citationBar.hidden=true;this.citationBar.setAttribute('role','region');this.citationBar.setAttribute('aria-label','Viewing cited cell');
+    this.citationBar.append(this.citationTitle,this.citationMeta);
+    this.citationFoot.append(this.citationBack);
+    this.citationNote.hidden=false;
+    this.citationCard.append(this.citationBar,this.citationNote,this.citationFoot);
+    this.citationCarousel.hidden=true;this.citationCard.className='ft-citation-card';this.citationCarousel.append(this.citationDots,this.citationCard);
+    this.reviewSummary.hidden=true;
+    this.changeInfo.hidden=true;this.changeInfoHead.append(this.changeInfoTitle,this.changeInfoDiff,el('span','','ft-grow'),this.changeInfoAction);
+    this.changeInfo.append(this.changeInfoHead,this.changeInfoSummary);
+    this.refineError.hidden=true;this.refineError.setAttribute('role','status');this.refineError.append(icon('error'),this.refineErrorText);
     this.reviewBox.hidden=true;this.reviewBox.setAttribute('aria-label','Changes to review');
     this.node.addEventListener('touchstart',this.touchStart,{passive:true});
     this.node.addEventListener('touchend',this.touchEnd,{passive:true});
@@ -398,7 +426,7 @@ export class ManagedAsk implements AskSurface {
     this.errorHint.append(el('span',count>1?'A selected cell has an error.':'This cell has an error.'),include);
 
     this.companionBox.hidden=true;
-    this.node.append(composer.header,this.connectionBanner,this.quickConnect,composer.main,composer.options,this.errorHint,this.work,this.reviewBox,this.companionBox,this.floatingDiff,this.visitBar,this.visitNote,this.citationBar,this.citationNote,this.planNode,this.clarificationNode,this.warnings,this.staleBox,composer.foot,this.purpose,this.includeOutputs);
+    this.node.append(composer.header,this.connectionBanner,this.quickConnect,composer.main,composer.options,this.errorHint,this.work,this.reviewSummary,this.changeInfo,this.reviewBox,this.refineError,this.companionBox,this.floatingDiff,this.visitCarousel,this.citationCarousel,this.planNode,this.clarificationNode,this.warnings,this.staleBox,composer.foot,this.purpose,this.includeOutputs);
   }
 
   private companionActions(controller:CompanionController,index:number):CompanionReviewActions{
@@ -480,18 +508,12 @@ export class ManagedAsk implements AskSurface {
       const rowHunks=response.rows.map(row=>fileHunk(row)),openers:(()=>void)[]=[];
       const rows=response.rows.map((row,index)=>{
         const hunk=rowHunks[index],box=el('div','','comprow'),txt=el('div','','txt');
-        const delta=[hunk.added?`+${hunk.added}`:'',hunk.removed?`−${hunk.removed}`:''].filter(Boolean).join(' ');
-        let title:string,summary:string;
-        if(row.path){
-          const base=row.path.split('/').pop()||row.path,kind=row.label.startsWith('New file')?'New file':'Change';
-          title=compact?base:`${kind} · ${base}`;
-          summary=compact?(row.label.startsWith('New file')?`New file · ${delta}`:delta):countText(hunk);
-        }else{
-          title=compact?`${row.label} · ${notebookName}`:`Change · ${row.label} in ${notebookName}`;
-          summary=delta;
-        }
-        txt.append(el('b',title),el('span',summary,'ft-meta'));
-        const open=button(row.path?(compact?'Open':'Open file'):'Go to cell','quiet','jump');
+        const base=row.path?row.path.split('/').pop()||row.path:'';
+        const kind=row.path?(row.label.startsWith('New file')?'New file':row.label.startsWith('Remove file')?'Remove file':'Change'):'Change';
+        const title=row.path?base:`${row.label.replace(/^Change\s*·?\s*/,'')} · ${notebookName}`;
+        const meta=el('span','','ft-meta');meta.append(kind,' · ',diffstat(hunk.added,hunk.removed));
+        txt.append(el('b',title),meta);
+        const open=button(row.path?'Open':'Go to cell','quiet');
         open.dataset.companionRow=String(index);
         const openAction=()=>{
           if(row.path&&this.options.openFile){
@@ -524,18 +546,27 @@ export class ManagedAsk implements AskSurface {
     return [...this.pending.values()].sort((a,b)=>a.target.index-b.target.index);
   }
   private touchStart=(event:TouchEvent):void=>{
-    if(this.visitingIndex===undefined||!this.visitBar.isConnected)return;
+    const change=this.visitingIndex!==undefined&&this.visitBar.isConnected;
+    const citation=this.node.dataset.visiting==='true'&&!!this.citationAt;
+    if(!change&&!citation)return;
     const target=event.target as HTMLElement|null;
-    if(target?.closest('textarea,input,select,.ft-select-options'))return;
+    if(target?.closest('textarea,input,select,.ft-select-options,button,a'))return;
     this.touchStartY=event.touches[0]?.clientY;
+    this.touchScroll=target?.closest<HTMLElement>('.ft-citation-note,.ft-jumpnote')??undefined;
   };
   private touchEnd=(event:TouchEvent):void=>{
     if(this.touchStartY===undefined)return;
-    const end=event.changedTouches[0],start=this.touchStartY;this.touchStartY=undefined;
-    if(!end||!this.visitBar.isConnected)return;
-    const dy=end.clientY-start,dx=end.clientX-(end.clientX-dy);
-    if(Math.abs(dy)<48||Math.abs(dy)<Math.abs(dx))return;
-    this.stepChange(dy<0?1:-1);
+    const end=event.changedTouches[0],start=this.touchStartY,scroll=this.touchScroll;
+    this.touchStartY=undefined;this.touchScroll=undefined;
+    if(!end)return;
+    const dy=end.clientY-start;
+    if(Math.abs(dy)<48)return;
+    if(scroll&&scroll.scrollHeight>scroll.clientHeight+1){
+      const max=scroll.scrollHeight-scroll.clientHeight,up=dy<0;
+      if(up?scroll.scrollTop<max-1:scroll.scrollTop>1)return;
+    }
+    if(this.visitingIndex!==undefined&&this.visitBar.isConnected)this.stepChange(dy<0?1:-1);
+    else if(this.citationAt&&this.node.dataset.visiting==='true')this.stepCitation(dy<0?1:-1);
   };
   private changeLabel(entry:Pending):string{
     const name=`Cell ${entry.target.index+1}`,structural=structuralEdit(entry.edit);
@@ -544,53 +575,86 @@ export class ManagedAsk implements AskSurface {
     return name;
   }
 
+  private showRefineError(message:string):void{this.refineErrorText.textContent=message;this.refineError.hidden=false;this.refineErrorShown=true;}
+  private clearRefineError():void{if(!this.refineErrorShown&&this.refineError.hidden)return;this.refineError.hidden=true;this.refineErrorShown=false;this.refineErrorText.textContent='';}
   private renderReview():void{
-    const entries=this.reviewEntries(),list=entries.length>1||entries.some(entry=>structuralEdit(entry.edit));
+    const entries=this.reviewEntries(),applied=[...this.appliedReview.values()].sort((a,b)=>a.target.index-b.target.index);
+    const list=entries.length>1||entries.some(entry=>structuralEdit(entry.edit))||(applied.length>0&&entries.length>0);
     this.activeChange=Math.max(0,Math.min(this.activeChange,Math.max(0,entries.length-1)));
     const visiting=this.visitingIndex!==undefined&&this.pending.has(this.visitingIndex);
-    if(!visiting)this.node.removeAttribute('data-change-visiting');else this.node.dataset.changeVisiting='true';
-    this.visitBar.hidden=!visiting;this.visitNote.hidden=!visiting;
+    if(visiting)this.node.dataset.changeVisiting='true';else this.node.removeAttribute('data-change-visiting');
+    this.visitCarousel.hidden=!visiting;this.visitBar.hidden=false;this.visitNote.hidden=false;
     this.reviewBox.hidden=!list||visiting;
     this.syncInlineReview(list,visiting);
-    const signature=JSON.stringify([entries.map(entry=>[entry.target.index,entry.source.length,entry.edit?.delete,entry.added,entry.removed]),this.activeChange,this.busy,this.sourceDirty,!this.warnings.hidden&&!this.acknowledgeWarnings]);
+    const items:Array<{kind:'applied';entry:AppliedReview}|{kind:'pending';entry:Pending;index:number}>=[
+      ...applied.map(entry=>({kind:'applied' as const,entry})),
+      ...entries.map((entry,index)=>({kind:'pending' as const,entry,index}))
+    ].sort((a,b)=>a.entry.target.index-b.entry.target.index);
+    const signature=JSON.stringify([entries.map(entry=>[entry.target.index,entry.source.length,entry.edit?.delete,entry.added,entry.removed]),applied.map(entry=>[entry.target.index,entry.added,entry.removed]),this.activeChange,this.busy,this.sourceDirty,!this.warnings.hidden&&!this.acknowledgeWarnings,this.refining]);
+    const gate=!this.warnings.hidden&&!this.acknowledgeWarnings;
+    const totalAdded=entries.reduce((sum,entry)=>sum+(entry.added||0),0)+applied.reduce((sum,entry)=>sum+entry.added,0);
+    const totalRemoved=entries.reduce((sum,entry)=>sum+(entry.removed||0),0)+applied.reduce((sum,entry)=>sum+entry.removed,0);
+    this.reviewSummary.hidden=!list||visiting||gate;
+    this.changeInfo.hidden=list||visiting||gate||!entries.length;
+    this.syncFocusLabel();
+    if(list&&!visiting&&!gate){
+      const label=el('span');
+      if(applied.length)label.append(el('b',String(applied.length)),` applied · `,el('b',String(entries.length)),' ready');
+      else label.append(el('b',String(entries.length)),` cell${entries.length===1?'':'s'} changed`);
+      this.reviewSummary.replaceChildren(label,el('span','','ft-grow'),diffstat(totalAdded,totalRemoved));
+    }
     if(visiting){
       this.floatingDiff.replaceChildren();
-      const entry=this.pending.get(this.visitingIndex!)!,position=entries.indexOf(entry)+1,structural=structuralEdit(entry.edit);
-      const delta=[entry.added?`+${entry.added}`:'',entry.removed?`−${entry.removed}`:''].filter(Boolean).join(' ');
-      this.visitTitle.textContent=entry.edit?.delete||structural?`${entry.edit?.delete?'Cell':'New cell'} ${entry.edit?.delete?entry.target.index+1:''}`.trim():`Cell ${entry.target.index+1}`;
-      if(structural&&!entry.edit?.delete&&(entry.edit?.insertAfter?.length||entry.edit?.insertBefore?.length))this.visitTitle.textContent=`New cell after Cell ${entry.target.index+1}`;
-      this.visitMeta.textContent=isCompact()
-        ?`Change ${position} of ${entries.length}`
-        :(entry.edit?.delete?'Delete · outputs included':structural?`${entry.edit?.insertAfter?.length||entry.edit?.insertBefore?.length?'Insert':'New'} code`:`Change ${position} of ${entries.length}`);
-      this.visitLabel.textContent=`${position} of ${entries.length}`;this.visitLabel.hidden=!structural;
+      const entry=this.pending.get(this.visitingIndex!)!,position=entries.indexOf(entry)+1;
+      const isDelete=!!entry.edit?.delete,isInsert=!!structuralEdit(entry.edit);
+      this.visitTitle.textContent=isInsert&&!isDelete?`New cell after Cell ${entry.target.index+1}`:`Cell ${entry.target.index+1}`;
+      this.visitMeta.textContent=`Change ${position} of ${entries.length}`;
       this.visitDiscard.hidden=false;this.visitApply.hidden=false;
-      setButton(this.visitDiscard,structural&&!isCompact()&&!entry.edit?.delete?'Discard insertion':'Discard');
+      setButton(this.visitDiscard,'Discard');
       this.visitDiscard.disabled=this.busy;
-      setButton(this.visitApply,entry.edit?.delete?'Apply deletion':structural?'Apply insertion':`Apply Cell ${entry.target.index+1}`,'accept');
-      this.visitApply.disabled=this.busy||this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;
+      setButton(this.visitApply,isDelete?'Apply deletion':isInsert?'Apply insertion':`Apply Cell ${entry.target.index+1}`,'accept');
+      this.visitApply.disabled=this.busy||this.sourceDirty||gate;
       this.visitDots.hidden=entries.length<2;
-      this.visitDots.replaceChildren(...entries.map((item,index)=>{const control=el('button');control.type='button';control.className='ft-cdot';control.setAttribute('aria-label',`Show change for Cell ${item.target.index+1}`);control.setAttribute('aria-current',String(item.target.index===this.visitingIndex));const dot=el('i');if(item.target.index===this.visitingIndex)dot.className='on';control.append(dot);control.addEventListener('click',()=>{if(item.target.index!==this.visitingIndex)this.showChangeVisit(item.target.index);});return control;}));
+      const changes=entries.map((item,index)=>{const control=el('button');control.type='button';control.className='ft-cdot';control.setAttribute('aria-label',`Show change ${index+1} of ${entries.length}`);control.setAttribute('aria-current',String(item.target.index===this.visitingIndex));const dot=el('i');if(item.target.index===this.visitingIndex)dot.className='on';control.append(dot);control.addEventListener('click',()=>{if(item.target.index!==this.visitingIndex)this.showChangeVisit(item.target.index);});return control;});
+      applyFisheyeDots(changes,entries.findIndex(item=>item.target.index===this.visitingIndex));
+      this.visitDots.replaceChildren(...changes);
       this.visitDots.setAttribute('role','group');this.visitDots.setAttribute('aria-label',`Change ${position} of ${entries.length}`);
-      const note=this.request?`Requested: ${this.request}`:'Review the change before applying.';
-      this.visitNote.replaceChildren(icon('jump'),el('span',note));
+      const note=entry.edit?.note??(this.request?`Requested: ${this.request}`:'Review the change before applying.');
+      this.visitNote.replaceChildren(el('span',note));
       this.reviewSignature='';return;
     }
     if(signature===this.reviewSignature){this.renderFloatingDiff(list);return;}this.reviewSignature=signature;
-    if(!list){this.reviewBox.replaceChildren();this.renderFloatingDiff(false);return;}
-    const cards=entries.map((entry,index)=>{
-      const card=el('div','','change');if(index===this.activeChange)card.dataset.active='true';
-      const head=el('div','','chead'),go=button('Go to cell','quiet','jump'),discard=button('Discard','quiet'),apply=button('Apply','quiet','accept'),structural=structuralEdit(entry.edit);
-      head.append(el('b',this.changeLabel(entry)));
-      if(structural)head.append(counts(entry.added,entry.removed));
+    if(!list){
+      this.reviewBox.replaceChildren();
+      if(entries.length&&!gate){
+        const entry=entries[0],name=`Cell ${entry.target.index+1}`;
+        this.changeInfoTitle.textContent=entry.target.type==='markdown'?`${name} · Markdown`:name;
+        this.changeInfoDiff.replaceChildren(diffstat(entry.added,entry.removed));
+        this.changeInfoSummary.textContent=this.request||'Review the change before applying.';
+      }
+      this.renderFloatingDiff(false);return;
+    }
+    const cards=items.map(item=>{
+      if(item.kind==='applied'){
+        const card=el('div','','ft-change-card change');card.dataset.applied='true';
+        const head=el('div','','chead');head.append(el('b',item.entry.label),el('span','Applied','ft-meta'),el('span','','ft-grow'));
+        card.append(head,el('div',item.entry.summary,'changesummary'));
+        return card;
+      }
+      const entry=item.entry,index=item.index;
+      const card=el('div','','ft-change-card change');if(index===this.activeChange)card.dataset.active='true';
+      const head=el('div','','chead'),go=button('Go to cell','quiet'),discard=button('Discard','quiet'),apply=button('Apply','quiet','accept'),structural=structuralEdit(entry.edit);
+      head.append(el('b',this.changeLabel(entry)),diffstat(entry.added,entry.removed));
       head.append(el('span','','ft-grow'),go);
       if(structural)head.append(el('span',entry.edit?.delete?'Applies with the other structural changes':'Applies together','ft-meta'));
       else head.append(discard,apply);
       go.onclick=()=>this.showChangeVisit(entry.target.index);
-      if(!structural){discard.onclick=()=>this.cancelCell(entry.target);apply.onclick=()=>this.acceptCell(entry.target);discard.disabled=this.busy;apply.disabled=this.busy||this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;}
+      if(!structural){discard.onclick=()=>this.cancelCell(entry.target);apply.onclick=()=>this.acceptCell(entry.target);discard.disabled=this.busy;apply.disabled=this.busy||this.sourceDirty||gate;}
       let lines=entry.edit?.delete?entry.target.source.split('\n').map(text=>({kind:'remove' as const,text})):lineDiff(entry.target.source,entry.source);
       const cut=lines.length>160;if(cut)lines=lines.slice(0,160);
       const body=changeList(lines);
-      card.append(head,body);if(cut)card.append(el('div','More lines are shown in the cell.','ft-meta'));
+      const why=entry.edit?.note??(this.request?`Requested: ${this.request}`:''),summary=why?el('div',why,'changesummary'):undefined;
+      card.append(head,body);if(summary)card.append(summary);if(cut)card.append(el('div','More lines are shown in the cell.','ft-meta'));
       card.addEventListener('click',event=>{if((event.target as HTMLElement).closest('button'))return;this.activeChange=index;this.scrollActiveReview();});
       return card;
     });
@@ -607,7 +671,7 @@ export class ManagedAsk implements AskSurface {
     this.floatingDiff.replaceChildren(card);
   }
   private scrollActiveReview():void{
-    const cards=this.reviewBox.querySelectorAll<HTMLElement>('.change');
+    const cards=this.reviewBox.querySelectorAll<HTMLElement>('.change:not([data-applied])');
     for(const [index,card] of [...cards].entries())if(index===this.activeChange)card.dataset.active='true';else delete card.dataset.active;
     cards[this.activeChange]?.scrollIntoView({block:'nearest'});
     this.renderReviewNav();
@@ -619,11 +683,18 @@ export class ManagedAsk implements AskSurface {
   private showChangeVisit(index:number):void{
     const entries=this.reviewEntries(),at=entries.findIndex(entry=>entry.target.index===index);if(at<0)return;
     this.visitingIndex=index;this.activeChange=at;this.reviewSignature='';this.renderReview();
-    const entry=entries[at];void this.showCell(entry.target.id);
+    const entry=entries[at],cell=this.options.panel.content.widgets[entry.target.index];
+    if(cell&&this.floating?.home&&this.floating.home.parentElement!==cell.node)cell.node.append(this.floating.home);
+    this.floating?.update();
+    void this.showCell(entry.target.id);
   }
   private stopVisiting():void{
     if(this.visitingIndex===undefined)return;
-    this.visitingIndex=undefined;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');this.renderReview();this.updateActions();
+    this.visitingIndex=undefined;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');
+    if(this.floating?.home&&this.homeCell&&this.floating.home.parentElement!==this.homeCell)this.homeCell.append(this.floating.home);
+    this.floating?.update();
+    this.renderReview();this.updateActions();
+    if(!isCompact())this.floating?.node.scrollIntoView({block:'nearest',behavior:'instant' as ScrollBehavior});
   }
   private stepChange(direction:-1|1):void{
     const entries=this.reviewEntries();if(!entries.length)return;
@@ -668,13 +739,13 @@ export class ManagedAsk implements AskSurface {
   }
 
   private stashView():void{
-    if(this.resultNodes.size)this.views.set(this.intent,{progress:this.taskProgress.snapshot(),nodes:new Map(this.resultNodes),pending:new Map(this.pending),outcomes:new Map(this.outcomes),answer:this.answer,pane:this.explanationPane,live:this.live,report:this.report,ack:this.acknowledgeWarnings,hint:this.contextHint,status:this.status.textContent??'',request:this.request,workspace:this.explanationLayout,sources:new Map(this.explanationSources),carousel:this.explainCarousel,summaries:new Map(this.explainSummaries)});
+    if(this.resultNodes.size)this.views.set(this.intent,{progress:this.taskProgress.snapshot(),nodes:new Map(this.resultNodes),pending:new Map(this.pending),outcomes:new Map(this.outcomes),applied:new Map(this.appliedReview),answer:this.answer,pane:this.explanationPane,live:this.live,report:this.report,ack:this.acknowledgeWarnings,hint:this.contextHint,status:this.status.textContent??'',request:this.request,workspace:this.explanationLayout,sources:new Map(this.explanationSources),carousel:this.explainCarousel,summaries:new Map(this.explainSummaries)});
     const workspace=this.explanationLayout;workspace?.detach();this.explanationLayout=undefined;this.explanationPane=undefined;
     if(workspace)this.resultNodes.clear();else for(const index of [...this.resultNodes.keys()])this.removeResult(index);
-    this.pending.clear();this.outcomes.clear();this.answer=undefined;this.live=[];this.report=undefined;this.warnings.hidden=true;
+    this.pending.clear();this.appliedReview.clear();this.outcomes.clear();this.answer=undefined;this.live=[];this.report=undefined;this.warnings.hidden=true;
   }
   private restoreView(view:ModeView):void{
-    this.taskProgress.restore(view.progress);this.pending=new Map(view.pending);this.outcomes=new Map(view.outcomes);this.answer=view.answer;this.live=view.live;this.request=view.request;
+    this.taskProgress.restore(view.progress);this.pending=new Map(view.pending);this.outcomes=new Map(view.outcomes);this.appliedReview=new Map(view.applied??[]);this.answer=view.answer;this.live=view.live;this.request=view.request;
     if(view.sources)this.explanationSources=view.sources;
     this.explainCarousel=view.carousel;this.explainSummaries=new Map(view.summaries??[]);
     this.explanationLayout=view.workspace;
@@ -745,8 +816,8 @@ export class ManagedAsk implements AskSurface {
     return entries.reduce((sum,{edit,source,target})=>sum+(edit?.delete?1:source!==target.source?1:0)+(edit?.insertBefore?.length??0)+(edit?.insertAfter?.length??0),0);
   }
   private paintStrip():void{
-    if(this.intent==='explain'){this.strip.update([]);return;}
     const cells=this.options.panel.content.widgets,ids=new Set(this.options.targets.map(target=>target.id));
+    if(this.intent==='explain'||!this.busy||ids.size<2){this.strip.update([]);return;}
     const entry=(id:string)=>[...this.pending.values()].find(item=>item.target.id===id);
     const items:StripCell[]=ids.size<2?[]:cells.flatMap((cell,index)=>{
       const id=cell.model.id;if(!ids.has(id))return [];
@@ -829,8 +900,8 @@ export class ManagedAsk implements AskSurface {
     this.renderPlan();
   }
   private syncPromptHint():void {
-    this.prompt.placeholder=this.intent==='explain'?(this.answer?'Ask a follow-up':'What do you want to know? (optional)')
-      :this.task?.stages.length&&this.task.activeStage>=0?'Change this step':'Describe the change';
+    this.prompt.placeholder=this.intent==='explain'?(this.answer||this.requestFailed?'Ask a follow-up':'What do you want to know? (optional)')
+      :this.pending.size>0?'Refine this change':this.task?.stages.length&&this.task.activeStage>=0?'Change this step':'Describe the change';
   }
   private syncTaskVisibility():void {
     const edit=this.intent==='edit';
@@ -959,36 +1030,68 @@ Generate only the current stage and propose edits for the editable selected cell
     const plan=edit&&!!this.task?.stages.length,clarifying=edit&&!!this.task?.checkpoint;
     const companion=this.node.dataset.companionReview==='true',pending=this.pending.size>0;
     const issue=!!this.connectionProblem||this.failure;
-    const hidePrompt=edit&&(pending||plan||clarifying||warningOpen||stale||companion||issue);
+    const hidePrompt=edit?(plan||clarifying||warningOpen||stale||companion||issue||(pending&&this.busy)):this.busy;
+    const showRefine=edit&&pending&&!hidePrompt;
     const explainPane=!edit&&(!!this.answer||!!this.explanationPane);
-    const hideOptions=hidePrompt||issue||(!edit&&(this.busy||explainPane));
+    const hideOptions=hidePrompt||issue||(edit&&pending)||(!edit&&(this.busy||explainPane))||this.requestFailed||this.requestStopped;
     this.node.dataset.hidePrompt=String(hidePrompt);this.node.dataset.hideOptions=String(hideOptions);
+    this.node.dataset.refine=String(showRefine);this.node.dataset.review=String(edit&&pending);
     this.node.dataset.gate=String(stale||(warningOpen&&pending));this.node.dataset.stale=String(stale);
     this.node.dataset.connectionIssue=String(!!this.connectionProblem||this.failure);
     this.refreshErrorHint();
-    if(edit||!explainPane){
-      if(this.composer.main.previousElementSibling!==this.connectionBanner)this.connectionBanner.after(this.composer.main);
-      if(this.composer.options.previousElementSibling!==this.composer.main)this.composer.main.after(this.composer.options);
+    if(edit){
+      if(showRefine){
+        if(this.reviewBox.nextElementSibling!==this.refineError)this.reviewBox.after(this.refineError);
+        if(this.refineError.nextElementSibling!==this.composer.main)this.refineError.after(this.composer.main);
+        if(this.composer.main.nextElementSibling!==this.composer.options)this.composer.main.after(this.composer.options);
+      }else{
+        if(this.connectionBanner.nextElementSibling!==this.composer.main)this.connectionBanner.after(this.composer.main);
+        if(this.composer.main.nextElementSibling!==this.composer.options)this.composer.main.after(this.composer.options);
+      }
+    }else if(!explainPane){
+      if(this.connectionBanner.nextElementSibling!==this.composer.main)this.connectionBanner.after(this.composer.main);
+      if(this.composer.main.nextElementSibling!==this.composer.options)this.composer.main.after(this.composer.options);
     }else{
       const target=this.explanationLayout?.node.isConnected?this.explanationLayout.node:this.work;
       if(this.composer.main.previousElementSibling!==target)target.after(this.composer.main);
       if(this.composer.options.previousElementSibling!==this.composer.main)this.composer.main.after(this.composer.options);
+      if(this.refineErrorShown)this.composer.main.before(this.refineError);
     }
+  }
+
+  private syncFocusLabel():void{
+    if(!this.floating)return;
+    if(this.intent==='explain'&&this.node.dataset.visiting==='true'&&this.citationAt){
+      const cell=this.citationAt.sources[this.citationAt.index].index+1;
+      this.floating.setFocusLabel(`Cell ${cell}`,`Focus Cell ${cell}`);return;
+    }
+    if(this.intent==='edit'&&this.node.dataset.changeVisiting==='true'&&this.visitingIndex!==undefined){
+      this.floating.setFocusLabel(`Cell ${this.visitingIndex+1}`,`Focus Cell ${this.visitingIndex+1}`);return;
+    }
+    if(this.node.dataset.companionReview==='true'&&this.companion){
+      const count=this.companion.response.rows.length;
+      this.floating.setFocusLabel(`${count} ${count===1?'file':'files'}`,`Focus reviewed files`);return;
+    }
+    const count=this.options.targets.length;
+    if(count>1){this.floating.setFocusLabel(`${count} cells`,'Focus selected cells');return;}
+    const index=this.options.targets[0]?.index??0;
+    this.floating.setFocusLabel(`Cell ${index+1}`,`Focus Cell ${index+1}`);
   }
 
   /** One filled button at a time: what the person most likely wants next. */
   private updateActions():void{
-    this.syncChrome();this.syncTaskVisibility();this.syncPromptHint();this.staleRefresh.disabled=this.busy;this.staleFooterRefresh.disabled=this.busy;
+    this.syncChrome();this.syncTaskVisibility();this.syncPromptHint();this.syncFocusLabel();this.staleRefresh.disabled=this.busy;this.staleFooterRefresh.disabled=this.busy;
     const compact=isCompact();
     if(!this.companion&&this.options.targets.length>1)this.composer.scope.textContent=compact?`${this.options.targets.length} cells`:`${this.options.targets.length} cells selected`;
     const edit=this.intent==='edit',task=edit?this.task:undefined,{busy}=this,typed=!!this.prompt.value.trim();
     const blocked=this.sourceDirty||!this.warnings.hidden&&!this.acknowledgeWarnings;
     const waiting=!!task?.checkpoint,review=this.pending.size>0&&!busy&&!waiting,answered=!edit&&!!this.answer&&!busy;
+    const refining=edit&&this.pending.size>0&&busy&&this.refining;
     const planned=!busy&&!waiting&&!review&&!!task?.stages.length&&(task.phase==='review'||task.phase==='applied');
     const more=planned&&task!.stages.some(stage=>stage.status==='queued')||planned&&task!.phase==='applied'&&task!.activeStage>=0;
     const stale=!this.staleBox.hidden;
-    this.discardButton.hidden=!review;
-    this.applyButton.hidden=!review||(compact&&stale);
+    this.discardButton.hidden=!(review||refining);
+    this.applyButton.hidden=!review||(compact&&stale)||refining;
     this.staleFooterRefresh.hidden=!(compact&&stale);
     this.copyButton.hidden=!answered;
     this.clarificationSkip.hidden=this.clarificationContinue.hidden=!waiting||busy;
@@ -998,26 +1101,47 @@ Generate only the current stage and propose edits for the editable selected cell
     const label=step?`Apply step ${task!.activeStage+1}`:operations?(operations===1?'Apply':operations===2?(compact?'Apply all':'Apply both'):compact?'Apply all':`Apply all (${operations})`):only!==undefined?`Apply Cell ${only+1}`:compact?'Apply all':`Apply all (${this.pending.size})`;
     setButton(this.applyButton,label);this.applyButton.append(this.shortcutHint(true));this.applyButton.title=`${label} (${this.mac?'Command':'Ctrl'}+Shift+Enter)`;
     this.applyButton.disabled=blocked;
-    setButton(this.discardButton,this.pending.size>1||operations>1?'Discard all':'Discard');this.discardButton.title='Discard and close (Esc)';
+    const quietApply=edit&&this.pending.size>0&&(typed||this.refineErrorShown||refining);
+    this.applyButton.classList.toggle('primary',!quietApply);this.applyButton.classList.toggle('quiet',quietApply);
+    const partial=this.appliedReview.size>0&&this.pending.size>0;
+    setButton(this.discardButton,partial?'Discard remaining':this.pending.size>1||operations>1?'Discard all':'Discard');this.discardButton.title=partial?'Discard the remaining changes':'Discard and close (Esc)';
     this.contextScope.disabled=busy;this.contextPicker.sync();this.includeOutputs.disabled=this.outputToggle.disabled=busy;
     for(const node of this.resultNodes.values())for(const item of node.querySelectorAll<HTMLButtonElement>('[data-managed-accept],[data-managed-discard]'))item.disabled=busy||!!item.dataset.managedAccept&&blocked;
-    this.composer.clear.hidden=!typed||busy||!edit||review||waiting||planned||compact;
+    this.composer.clear.hidden=!typed||busy||!edit||review||waiting||planned||compact||this.pending.size>0;
     this.paintGenerate(review,answered,waiting||planned&&!review);
     this.paintStrip();this.renderReview();this.refreshTaskCard();
   }
   private paintGenerate(review:boolean,answered:boolean,locked:boolean):void{
-    const node=this.generateButton,compact=isCompact(),explain=this.intent==='explain',typed=!!this.prompt.value.trim();
-    const followUp=explain&&answered&&!this.busy,again=review||(explain?false:answered),failed=this.requestFailed||this.requestStopped;
-    const label=this.busy?'Stop':followUp?'Follow up':again?'Regenerate':failed?'Try again':explain?'Explain':'Ask';
+    const node=this.generateButton,compact=isCompact(),explain=this.intent==='explain',edit=this.intent==='edit',typed=!!this.prompt.value.trim();
+    const editPending=edit&&this.pending.size>0;
+    const refining=editPending&&this.busy&&this.refining;
+    const refineError=editPending&&!this.busy&&this.requestFailed;
+    const refineIdle=editPending&&!this.busy&&!this.requestFailed;
+    const followUp=explain&&answered&&!this.busy,again=review||(explain?false:answered)&&!editPending,failed=this.requestFailed||this.requestStopped;
+    const label=refining?'Stop':refineError?'Try again':refineIdle?'Refine':this.busy?'Stop':failed?'Try again':followUp?'Follow up':again?'Regenerate':explain?'Explain':'Ask';
     const action=explain?'Explain':'Ask';
     const stale=!this.staleBox.hidden,warningOpen=!this.warnings.hidden;
-    node.hidden=(locked&&!this.busy)||stale||warningOpen||(compact&&review)||this.failure||(!this.busy&&!!this.connectionProblem);
-    node.className='ft-btn ft-managed-generate '+(this.busy?'primary':again&&!followUp?'quiet icon':'primary');
-    if(again&&!followUp)node.replaceChildren(icon('regenerate'));else setButton(node,label,this.busy?'stop':failed?'regenerate':undefined);
-    if(!this.busy&&!again&&!followUp)node.append(this.shortcutHint(false));
-    node.setAttribute('aria-label',label);node.title=this.busy?'Stop (Esc)':`${again?'Try another result':followUp?'Ask a follow-up':action} (${this.mac?'Command':'Ctrl'}+Enter)`;
+    const hidden=editPending
+      ?(stale||warningOpen||!!this.connectionProblem||this.failure)
+      :((locked&&!this.busy)||stale||warningOpen||(compact&&review)||this.failure||(!this.busy&&!!this.connectionProblem));
+    node.hidden=hidden;
+    let cls='ft-btn ft-managed-generate ';
+    if(refining||refineError)cls+='primary';
+    else if(refineIdle)cls+=typed?'primary':'quiet';
+    else if(this.busy)cls+='primary';
+    else if(again&&!followUp)cls+='quiet icon';
+    else cls+='primary';
+    node.className=cls;
+    if(refining){node.replaceChildren();setButton(node,'Stop','stop');}
+    else if(refineError){node.replaceChildren();setButton(node,'Try again','regenerate');}
+    else if(refineIdle){node.replaceChildren();setButton(node,'Refine');}
+    else if(again&&!followUp)node.replaceChildren(icon('regenerate'));
+    else setButton(node,label,this.busy?'stop':failed?'regenerate':undefined);
+    if(!this.busy&&!again&&!followUp&&!editPending)node.append(this.shortcutHint(false));
+    node.setAttribute('aria-label',label);
+    node.title=refining?'Stop (Esc)':refineError?'Try again':refineIdle?'Refine this change':`${again?'Try another result':followUp?'Ask a follow-up':action} (${this.mac?'Command':'Ctrl'}+Enter)`;
     if(this.busy)node.removeAttribute('aria-keyshortcuts');else node.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');
-    node.disabled=!this.busy&&(this.connectionChanging||(followUp?!typed:this.intent==='edit'&&!typed));
+    node.disabled=!this.busy&&(this.connectionChanging||(refineIdle?!typed:refineError?false:followUp?!typed:this.intent==='edit'&&!typed));
   }
 
   private refreshSources():void{
@@ -1035,11 +1159,20 @@ Generate only the current stage and propose edits for the editable selected cell
 
   private async run(override?:string,includeTask=true,direct=false):Promise<void>{
     if(this.closing||this.disposed||this.busy||this.intent==='edit'&&this.task?.checkpoint)return;
-    if(this.intent==='edit'&&this.task?.stages.length&&(this.task.activeStage<0||this.task.phase==='applied'))return;
+    const edit=this.intent==='edit';
+    const refine=edit&&this.pending.size>0;
+    const followUp=this.intent==='explain'&&!!this.answer;
+    if(refine&&!this.warnings.hidden&&!this.acknowledgeWarnings)return;
+    if(refine&&!this.prompt.value.trim()){this.prompt.focus();return;}
+    if(edit&&!refine&&this.task?.stages.length&&(this.task.activeStage<0||this.task.phase==='applied'))return;
     const question=this.prompt.value.trim();
-    if(this.intent==='edit')this.ensureTask(question||'Revise the selected cells');
-    const base=override??(this.intent==='explain'?explanationInstruction(question,this.answer):askIntentInstruction(this.intent,question));
-    const instruction=includeTask&&this.intent==='edit'?this.withTaskContext(base):base;
+    if(edit&&!refine)this.ensureTask(question||'Revise the selected cells');
+    const previousRequest=this.request;
+    const previousAnswer=this.answer;
+    this.clearRefineError();
+    const refineText=refineInstruction(previousRequest,question,[...this.pending.values()].flatMap(item=>item.edit?[{original:item.target.selected,edit:item.edit}]:[]));
+    const base=override??(this.intent==='explain'?explanationInstruction(question,this.answer):askIntentInstruction(this.intent,refine?refineText:question));
+    const instruction=includeTask&&edit&&!refine?this.withTaskContext(base):base;
     if(!instruction)return;
     if(this.connectionProblem){
       if(this.connectionProblem==='none'&&this.options.connectConnection){this.quickConnect.querySelector<HTMLInputElement>('input[type=password]')?.focus();return;}
@@ -1048,22 +1181,25 @@ Generate only the current stage and propose edits for the editable selected cell
     }
     this.clearFailure();
     const version=++this.generation,abort=new AbortController();this.abort=abort;this.busy=true;
+    if(refine){this.refining=true;this.clearRefineError();}
     this.recovery.replaceChildren();this.requestFailed=false;this.requestStopped=false;
-    this.request=question||(this.intent==='explain'?'Explain':'');this.composer.setOptions(false);this.staleBox.hidden=true;this.taskProgress.start();this.setProgress('Reading cells');this.updateActions();
+    this.request=question||(this.intent==='explain'?'Explain':'');this.composer.setOptions(false);this.staleBox.hidden=true;this.taskProgress.start();this.setProgress(refine?'Refining change':'Reading cells');this.updateActions();
     this.explanationReturn=undefined;this.setVisiting(false);
     try{
       this.refreshSources();
       this.staleBox.hidden=true;
-      this.clearResults();
+      if(!refine&&!followUp)this.clearResults();
       const stream:StreamPreview=new StreamPreview(raw=>this.renderStream(raw,()=>!stream.isClosed&&!this.disposed&&version===this.generation&&!abort.signal.aborted));this.stream=stream;
       const response=await this.options.generate(instruction,abort.signal,raw=>{if(!this.disposed&&version===this.generation&&!abort.signal.aborted)stream.push(raw);},this,direct);
       stream.close();
       if(this.disposed||version!==this.generation||abort.signal.aborted)return;
       if(Array.isArray(response)){
         this.status.textContent='';
-        await this.renderEdits(response,version);
+        if(refine){this.request=question||previousRequest;this.clearRefineError();}
+        await this.renderEdits(response,version,refine);
         if(!this.disposed&&version===this.generation&&!abort.signal.aborted){
           if(this.task?.stages.length&&this.task.activeStage>=0){this.task=stageReady(this.task);this.renderPlan();}
+          if(this.intent==='edit'&&this.prompt.value.trim()===question){this.prompt.value='';this.drafts.edit='';}
           this.taskProgress.record('Ready to review');this.ensureReviewVisible();
         }
       }else if(response.kind==='files'){
@@ -1078,6 +1214,7 @@ Generate only the current stage and propose edits for the editable selected cell
       }else if(response.kind==='clarification'){
         this.acceptClarification(response);
       }else{
+        this.clearRefineError();
         await this.renderAnswer(response.markdown,()=>!this.disposed&&version===this.generation&&!abort.signal.aborted);
         if(!this.disposed&&version===this.generation){
           this.status.textContent='';
@@ -1090,30 +1227,47 @@ Generate only the current stage and propose edits for the editable selected cell
     }catch(error){
       if(version!==this.generation)return;
       this.stopStreaming();
-      this.requestFailed=!abort.signal.aborted;this.requestStopped=abort.signal.aborted;
-      this.taskProgress.record(abort.signal.aborted?'Stopped':'Request failed');
       const rawMessage=error instanceof Error?error.message:'';
-      const friendly=!abort.signal.aborted&&!this.connectionProblem&&((error instanceof ProviderError&&['http','network'].includes(error.kind))||/Provider returned HTTP|Could not reach the provider|did not answer/i.test(rawMessage));
-      if(friendly){
-        this.requestFailed=false;this.status.textContent='';this.showProviderFailure();
-      }else if(!abort.signal.aborted&&!this.connectionProblem){
-        const message=rawMessage;
-        const add=(label:string,action:()=>void)=>{const item=button(label);item.onclick=action;this.recovery.append(item);};
-        if(/access denied|permission/i.test(message))add('Change connection',()=>void this.openSettings());
-        else if(/^Pi |budget|token limit|request limit/i.test(message)){
-          add('Read fewer cells',()=>this.contextPicker.button.click());
-          if(!direct&&/^Pi /i.test(message))add('Try one direct request',()=>void this.run(override,includeTask,true));
+      if(refine){
+        this.request=previousRequest;
+        if(abort.signal.aborted){this.requestFailed=false;this.requestStopped=true;this.status.textContent='Stopped. Nothing was applied.';}
+        else{this.requestFailed=true;this.requestStopped=false;this.status.textContent='';this.showRefineError(rawMessage||'The refinement returned no usable changes. Your previous review is still here. Try again.');}
+      }else if(followUp){
+        this.requestFailed=!abort.signal.aborted;this.requestStopped=abort.signal.aborted;
+        if(abort.signal.aborted)this.status.textContent='Stopped. Nothing was applied.';
+        else{this.status.textContent='';this.showRefineError(rawMessage||'The request failed. Check the connection.');}
+        if(previousAnswer!==undefined&&!this.disposed)await this.renderAnswer(previousAnswer,()=>!this.disposed);
+      }else{
+        this.requestFailed=!abort.signal.aborted;this.requestStopped=abort.signal.aborted;
+        this.taskProgress.record(abort.signal.aborted?'Stopped':'Request failed');
+        const friendly=!abort.signal.aborted&&!this.connectionProblem&&((error instanceof ProviderError&&['http','network'].includes(error.kind))||/Provider returned HTTP|Could not reach the provider|did not answer/i.test(rawMessage));
+        if(friendly){
+          this.requestFailed=false;this.status.textContent='';this.showProviderFailure();
+        }else if(!abort.signal.aborted&&!this.connectionProblem){
+          const message=rawMessage;
+          const add=(label:string,action:()=>void)=>{const item=button(label);item.onclick=action;this.recovery.append(item);};
+          if(/access denied|permission/i.test(message))add('Change connection',()=>void this.openSettings());
+          else if(/^Pi |budget|token limit|request limit/i.test(message)){
+            add('Read fewer cells',()=>this.contextPicker.button.click());
+            if(!direct&&/^Pi /i.test(message))add('Try one direct request',()=>void this.run(override,includeTask,true));
+          }
         }
+        if(!this.disposed&&!abort.signal.aborted){
+          if(!friendly){
+            const message=rawMessage||'The request failed. Check the connection.';
+            if(this.intent==='explain'){this.showRefineError(message);this.status.textContent='';}
+            else{const applied=this.task?.stages.filter(stage=>stage.status==='applied').length??0;this.showRefineError(applied?`${message} Steps you applied stay applied.`:message);this.status.textContent='';}
+          }
+        }
+        else if(!this.disposed)this.status.textContent='Stopped. Nothing was applied.';
       }
-      if(!this.disposed&&!abort.signal.aborted){if(!friendly){const message=rawMessage||'The request failed. Check the connection.';const applied=this.task?.stages.filter(stage=>stage.status==='applied').length??0;this.status.textContent=applied?`${message} Steps you applied stay applied.`:message;}}
-      else if(!this.disposed)this.status.textContent='Stopped. Nothing was applied.';
     }finally{
       if(version!==this.generation)return;
       this.taskProgress.stop();
       this.stopStreaming();
-      if(!this.disposed&&abort.signal.aborted){this.status.textContent='Stopped. Nothing was applied.';this.requestStopped=true;}
+      if(!this.disposed&&abort.signal.aborted&&!refine){this.status.textContent='Stopped. Nothing was applied.';this.requestStopped=true;}
       if(this.abort===abort)this.abort=undefined;
-      this.busy=false;this.writing='';this.refreshMeta();this.updateActions();
+      this.refining=false;this.busy=false;this.writing='';this.refreshMeta();this.updateActions();
     }
   }
 
@@ -1140,6 +1294,7 @@ Generate only the current stage and propose edits for the editable selected cell
   }
   private async renderStream(raw:string,valid:()=>boolean):Promise<void>{
     if(!valid())return;
+    if(this.intent==='edit'&&this.refining)return;
     if(this.intent==='explain'){
       if(!raw.trim())return;
       if(!this.answerView)this.setProgress(activityLabel({kind:'answer'}));
@@ -1158,14 +1313,17 @@ Generate only the current stage and propose edits for the editable selected cell
   private stopStreaming():void{
     const partial=!!this.stream&&(this.changes.size>0||!!this.answerView&&this.answer===undefined);
     this.stream?.close();this.stream=undefined;
+    this.explanationPane?.removeAttribute('data-streaming');this.explanationPane?.setAttribute('aria-busy','false');
     if(partial&&!this.pending.size&&!this.answer)this.clearResults();
   }
 
   /** The finished change settles in the same place as the streamed one. */
-  private async renderEdits(edits:CellEdit[],version:number):Promise<void>{
+  private async renderEdits(edits:CellEdit[],version:number,replaceReview=false):Promise<void>{
+    this.clearRefineError();this.changeInfoAction.replaceChildren();this.requestFailed=false;
     this.setProgress('Checking the code');
     const valid=()=>!this.disposed&&version===this.generation&&!this.abort?.signal.aborted;
     const report=await this.options.validate?.(edits);if(!valid())return;
+    if(replaceReview&&this.pending.size)this.clearResults();
     const ready:{target:Target;edit:CellEdit;view:ChangeView}[]=[];
     for(const target of this.options.targets){
       const edit=edits.find(item=>item.id===target.id);
@@ -1188,7 +1346,7 @@ Generate only the current stage and propose edits for the editable selected cell
     if(!ready.length){this.status.textContent='No change needed.';return;}
     this.status.textContent='';
     for(const {target,edit,view} of ready){
-      if(target.type==='markdown'&&!edit.delete&&!view.node.hasAttribute('data-insertion-only'))await this.renderedToggle(view.head,view.diff,replacedCell(target,edit),valid);
+      if(target.type==='markdown'&&!edit.delete&&!view.node.hasAttribute('data-insertion-only'))await this.renderedToggle(view.head,view.diff,replacedCell(target,edit),valid,this.pending.size===1?this.changeInfoAction:undefined);
       for(const [index,cell] of [...(edit.insertBefore??[]),...(edit.insertAfter??[])].entries()){
         const section=view.insertion(index);if(cell.type==='markdown'&&section)await this.renderedToggle(section.node,section.code,cell.source,valid);
       }
@@ -1221,12 +1379,12 @@ Generate only the current stage and propose edits for the editable selected cell
     this.resultNodes.set(target.index,node);
   }
 
-  private async renderedToggle(head:HTMLElement,source:HTMLElement,markdown:string,valid:()=>boolean):Promise<void>{
+  private async renderedToggle(head:HTMLElement,source:HTMLElement,markdown:string,valid:()=>boolean,host?:HTMLElement):Promise<void>{
     const section=el('section','','ft-markdown-proposal'),live=new LiveMarkdown(this.options.mime);this.live.push(live);
     section.hidden=true;section.setAttribute('aria-label','Formatted text');section.append(live.node);await live.render(markdown,valid);if(!valid())return;
     const toggle=button('Formatted','quiet');toggle.setAttribute('aria-pressed','false');
     toggle.addEventListener('click',()=>{const on=section.hidden;section.hidden=!on;source.hidden=on;toggle.setAttribute('aria-pressed',String(on));setButton(toggle,on?'Changes':'Formatted');});
-    source.after(section);head.append(toggle);
+    source.after(section);(host??head).append(toggle);
   }
 
   private removeResult(index:number):void{this.resultNodes.get(index)?.remove();this.resultNodes.delete(index);}
@@ -1239,7 +1397,7 @@ Generate only the current stage and propose edits for the editable selected cell
       this.cited=[];
       this.explainCarousel=new ExplainCarousel(cell=>void this.openExplanationSummary(cell));
       this.answerView=new LiveMarkdown(this.options.mime,node=>this.linkCellTokens(node));this.live.push(this.answerView);
-      md.append(this.answerView.node);this.citeBar.replaceChildren();this.citeBar.hidden=true;pane.append(this.explainCarousel.node,md,this.citeBar);this.attachExplanation(pane);
+      md.append(this.answerView.node);this.citeBar.replaceChildren();this.citeBar.hidden=true;pane.append(md,this.explainCarousel.node,this.citeBar);this.attachExplanation(pane);
     }
     this.explanationPane?.toggleAttribute('data-streaming',writing);this.explanationPane?.setAttribute('aria-busy',String(writing));
     const parsed=parseExplainSummaries(markdown);
@@ -1258,8 +1416,17 @@ Generate only the current stage and propose edits for the editable selected cell
     }
     this.explainSummaries=new Map(summaries);
     if(!this.explainCarousel)return;
-    this.explainCarousel.update(explanationEntries(summaries,this.options.targets.map(target=>target.index+1)));
+    this.explainCarousel.update(explanationEntries(summaries,this.options.targets.map(target=>target.index+1)),this.activeExplainCell());
   }
+  /** The selected notebook cell drives the initial carousel dot and keeps it in sync. */
+  private activeExplainCell():number|undefined{
+    const notebook=this.options.panel.content,index=notebook.activeCellIndex;
+    return this.options.targets.some(target=>target.index===index)?index+1:undefined;
+  }
+  private syncExplainSelection=():void=>{
+    if(this.disposed||this.intent!=='explain'||this.explanationReturn||!this.explainCarousel||this.explainCarousel.node.hidden)return;
+    const cell=this.activeExplainCell();if(cell!==undefined)this.explainCarousel.selectCell(cell);
+  };
   private async openExplanationSummary(cell:number):Promise<void>{
     const source=this.explanationSources.get(cell-1);
     if(source){await this.showExplanationInNotebook(source);return;}
@@ -1316,27 +1483,28 @@ Generate only the current stage and propose edits for the editable selected cell
     this.rings.set(node,{name,timer:window.setTimeout(()=>{node.classList.remove(name);this.rings.delete(node);},950)});
   }
   private setVisiting(value:boolean):void{
-    this.node.dataset.visiting=String(value);this.backToExplanation.hidden=true;
+    this.node.dataset.visiting=String(value);this.syncFocusLabel();this.backToExplanation.hidden=true;
+    this.citationCarousel.hidden=!value;
     if(!value){this.citationBar.hidden=true;this.citationNote.hidden=true;this.citationAt=undefined;}
     else this.renderCitationVisit();
   }
   private renderCitationVisit():void{
     const visit=this.citationAt;if(!visit)return;
     const source=visit.sources[visit.index],total=visit.sources.length;
-    this.citationBar.hidden=false;
+    this.citationCarousel.hidden=false;this.citationBar.hidden=false;this.citationNote.hidden=false;
     this.citationTitle.textContent=`Cell ${source.index+1}`;
-    this.citationMeta.textContent=isCompact()?`Citation ${visit.index+1} of ${total}`:'';
-    this.citationMeta.hidden=!isCompact();
-    this.citationLabel.textContent=`Citation ${visit.index+1} of ${total}`;
-    this.citationNav.hidden=total<2;
+    this.citationMeta.textContent=`Citation ${visit.index+1} of ${total}`;
+    this.citationMeta.hidden=false;
     this.citationDots.hidden=total<2;
-    this.citationDots.replaceChildren(...visit.sources.map((item,index)=>{
+    const cited=visit.sources.map((item,index)=>{
       const control=el('button');control.type='button';control.className='ft-cdot';control.setAttribute('aria-label',`Show summary for Cell ${item.index+1}`);control.setAttribute('aria-current',String(index===visit.index));
       control.append(el('i'));control.addEventListener('click',()=>{if(index!==visit.index)void this.showExplanationInNotebook(item);});return control;
-    }));
+    });
+    applyFisheyeDots(cited,visit.index);
+    this.citationDots.replaceChildren(...cited);
     const summary=this.explainSummaries.get(source.index+1)??summarySentenceForCell(this.answer??'',source.index+1);
     const text=el('span',summary??`No summary is available for Cell ${source.index+1}.`);if(summary)text.textContent=`Summary: ${summary}`;
-    this.citationNote.replaceChildren(icon('jump'),text);this.citationNote.hidden=false;
+    this.citationNote.replaceChildren(text);
   }
   private stepCitation(direction:-1|1):void{
     const visit=this.citationAt;if(!visit||visit.sources.length<2||this.returning)return;
@@ -1407,7 +1575,7 @@ Generate only the current stage and propose edits for the editable selected cell
         if(cell?.node.isConnected){const delta=cell.node.getBoundingClientRect().top-notebook.outerNode.getBoundingClientRect().top-point.delta;if(Math.abs(delta)>1)notebook.outerNode.scrollTop+=delta;}
       }
       workspace.restore(point.answerTop);
-      this.explanationReturn=undefined;this.citationAt=undefined;
+      this.explanationReturn=undefined;this.citationAt=undefined;this.syncExplainSelection();
       const body=this.floating?.node.querySelector('.ft-ask-window-body');if(body)body.scrollTop=point.cardTop;
     }catch{if(!this.disposed&&this.intent==='explain'&&this.explanationLayout===workspace){this.status.textContent='That position is gone. Go back to the selected cells.';this.setVisiting(true);}}
     finally{this.returning=false;if(!this.disposed)this.backToExplanation.disabled=false;}
@@ -1439,6 +1607,7 @@ Generate only the current stage and propose edits for the editable selected cell
     if(structuralEdit(entry.edit)){this.close();return;}
     this.ringCell(target);
     target.to=target.from+(entry.edit?.source.length??target.selected.length);target.selected=entry.source.slice(target.from,target.to);target.source=entry.source;
+    this.appliedReview.set(target.index,{target,label:this.changeLabel(entry),added:entry.added,removed:entry.removed,summary:this.request||'Applied.'});
     this.pending.delete(target.index);this.removeResult(target.index);this.outcomes.set(target.id,'applied');
     if(this.visitingIndex===target.index){this.visitingIndex=undefined;this.node.removeAttribute('data-change-visiting');this.reviewSignature='';}
     if(this.pending.size===0){
@@ -1474,7 +1643,7 @@ Generate only the current stage and propose edits for the editable selected cell
     if(entries.some(entry=>structuralEdit(entry.edit))){this.close();return;}
     for(const entry of entries)this.ringCell(entry.target);
     if(this.intent==='edit'&&this.task?.stages.length&&this.task.activeStage>=0){
-      this.pending.clear();
+      this.pending.clear();this.appliedReview.clear();
       for(const entry of entries)this.removeResult(entry.target.index);
       try{this.task=applyStage(this.task);}catch(error){this.status.textContent=error instanceof Error?error.message:'Could not finish this step.';return;}
       this.renderPlan();this.status.textContent='';this.updateActions();
@@ -1492,9 +1661,10 @@ Generate only the current stage and propose edits for the editable selected cell
     this.cited=[];this.citationAt=undefined;this.citationBar.hidden=true;this.citationNote.hidden=true;this.node.removeAttribute('data-visiting');
     this.explanationLayout?.dispose();this.explanationLayout=undefined;this.explanationPane=undefined;this.explainCarousel=undefined;this.explainSummaries.clear();
     for(const index of [...this.resultNodes.keys()])this.removeResult(index);
-    this.pending.clear();this.outcomes.clear();this.answer=undefined;
+    this.pending.clear();this.appliedReview.clear();this.outcomes.clear();this.answer=undefined;
     this.visitingIndex=undefined;this.activeChange=0;this.reviewSignature='';this.node.removeAttribute('data-change-visiting');
-    this.reviewBox.replaceChildren();this.companionBox.hidden=true;this.companionBox.replaceChildren();this.node.removeAttribute('data-companion-review');this.visitBar.hidden=true;this.visitNote.hidden=true;this.visitDots.replaceChildren();
+    this.reviewBox.replaceChildren();this.reviewSummary.replaceChildren();this.reviewSummary.hidden=true;this.changeInfo.hidden=true;this.changeInfoAction.replaceChildren();this.clearRefineError();this.refineError.hidden=true;this.refineErrorShown=false;this.refining=false;
+    this.companionBox.hidden=true;this.companionBox.replaceChildren();this.node.removeAttribute('data-companion-review');this.visitCarousel.hidden=true;this.visitDots.replaceChildren();this.citationCarousel.hidden=true;this.citationAt=undefined;
     for(const live of this.live)live.dispose();this.live=[];
     this.setWarnings();
   }
@@ -1527,7 +1697,7 @@ Generate only the current stage and propose edits for the editable selected cell
     try{await notebook.scrollToItem(index,'end');}catch{return;}
     if(this.disposed)return;
     this.floating?.open();
-    this.node.scrollIntoView({block:isCompact()?'start':'nearest'});this.prompt.focus({preventScroll:true});
+    this.node.scrollIntoView({block:isCompact()?'start':'nearest',behavior:'instant' as ScrollBehavior});this.prompt.focus({preventScroll:true});
   }
 
   launch(intent:'edit'|'explain'='edit'):void{
@@ -1546,7 +1716,7 @@ Generate only the current stage and propose edits for the editable selected cell
     this.homeCell=last;
     last?.append(this.node);
     this.floating=new FloatingAsk(this.options.panel.node,this.node,()=>void this.returnToAsk());
-    this.floating.setReturnLabel(`Go to Cell ${last ? this.options.targets.at(-1)!.index+1 : this.options.targets[0].index+1}`);
+    this.floating.setReturnLabel(`Go to Cell ${last ? this.options.targets.at(-1)!.index+1 : this.options.targets[0].index+1}`);this.syncFocusLabel();
     this.includeOutputs.checked=this.options.includeOutputs?.()??false;this.paintOutputs();
     if(intent!==this.intent)this.setIntent(intent);
     this.launched=true;
@@ -1560,6 +1730,8 @@ Generate only the current stage and propose edits for the editable selected cell
     if(this.disposed)return;this.disposed=true;this.statusObserver.disconnect();this.proposalLayout.disconnect();this.floating?.dispose();this.taskProgress.clear();this.generation++;this.dropViews();this.guidanceMenu.dispose();this.contextPicker.dispose();this.composer.dispose();
     this.abort?.abort();this.abort=undefined;
     for(const cleanup of this.sourceCleanups)cleanup();this.sourceCleanups=[];
+    this.options.panel.content.selectionChanged.disconnect(this.syncExplainSelection);
+    this.options.panel.content.activeCellChanged.disconnect(this.syncExplainSelection);
     document.removeEventListener('keydown',this.escape,true);
     this.clearResults();
     for(const target of this.options.targets)this.options.panel.content.widgets.find(cell=>cell.model.id===target.id)?.node.classList.remove('ft-managed-cell','ft-managed-start','ft-managed-end');

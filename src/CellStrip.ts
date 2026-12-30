@@ -14,6 +14,17 @@ export function counts(added=0,removed=0):HTMLElement {
   return node;
 }
 
+
+/** Line-count badge with the same add/remove icons as the review preview. */
+export function diffstat(added=0,removed=0):HTMLElement {
+  const node=document.createElement('span');node.className='ft-diffstat diffstat';
+  const labels:string[]=[];
+  if(added){const part=document.createElement('span');part.className='stat-add';part.append(icon('linesAdded'),String(added));node.append(part);labels.push(`${added} line${added===1?'':'s'} added`);}
+  if(removed){const part=document.createElement('span');part.className='stat-rem';part.append(icon('linesRemoved'),String(removed));node.append(part);labels.push(`${removed} line${removed===1?'':'s'} removed`);}
+  node.setAttribute('aria-label',labels.length?labels.join(', '):'No line changes');
+  return node;
+}
+
 /** One button for each cell in the task. It shows progress and takes you to the cell. */
 export class CellStrip {
   readonly node=document.createElement('div');

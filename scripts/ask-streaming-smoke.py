@@ -134,8 +134,8 @@ try:
    if engine=='direct':
     switch_task('Ask');start('invalid')
     expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('value = 2',timeout=15000);release.set()
-    expect(page.locator('.ft-managed-status')).to_contain_text('malformed',timeout=15000)
-    expect(page.locator('[data-streaming]')).to_have_count(0);expect(page.locator('.ft-managed-accept:visible')).to_have_count(0);unchanged()
+    expect(page.locator('.ft-managed-bar .errorbox')).to_contain_text('malformed',timeout=15000)
+    expect(page.locator('[data-streaming]')).to_have_count(0);expect(page.locator('.ft-managed-accept:visible')).to_have_count(1);expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('value = 2');unchanged()
    if engine=='direct' and not mobile:
     # The cell stays natively rendered while its source changes stream; the formatted view follows.
     page.locator('.ft-task-close').click()
@@ -154,11 +154,15 @@ try:
     expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_be_hidden()
     assert page.evaluate('panel.content.widgets[2]===markdownCell&&markdownCell.rendered')
     start('markdown-unsafe')
-    expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('flowtype-audit.invalid',timeout=15000)
-    assert not beacons
+    expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('**Strong**')
+    assert not done.is_set();expect(page.locator('[data-streaming]')).to_have_count(0)
+    expect(page.get_by_role('button',name='Stop',exact=True)).to_be_visible()
     page.get_by_role('button',name='Stop',exact=True).click();release.set()
     expect(page.locator('[data-streaming]')).to_have_count(0)
+    expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('**Strong**')
+    assert not beacons
     start('markdown-unsafe');release.set()
+    expect(page.locator('.ft-cell-proposal .ft-managed-diff')).to_contain_text('flowtype-audit.invalid',timeout=15000)
     page.get_by_role('button',name='Formatted',exact=True).click()
     expect(page.locator('.ft-markdown-proposal')).to_contain_text('flowtype-audit.invalid')
     expect(page.locator('.ft-markdown-proposal img')).to_have_count(0);assert not beacons

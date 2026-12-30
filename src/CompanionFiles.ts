@@ -1,6 +1,7 @@
 import {stdlib,type FileScope} from './FileScope';
 import type {Contents} from '@jupyterlab/services';
 import {parser} from '@lezer/python';
+import type {IRenderMimeRegistry} from '@jupyterlab/rendermime';
 import {lineCounts,lineDiff,type DiffLine} from './diff';
 import {parseEdits,replacedCell,type Target} from './notebookEdits';
 
@@ -27,9 +28,16 @@ export interface CompanionReviewActions {
   state:()=>CompanionReviewState;
   subscribe:(listener:()=>void)=>()=>void;
 }
+export interface CompanionExplainContext {
+  path:string;before:string;after:string;focusChunk:number;
+  chunks:readonly {index:number;label:string;changes:string}[];
+  question:string;previous?:string;
+}
 export interface CompanionFileReview {
   path:string;row:ReviewRow;rows:readonly ReviewRow[];hunk:FileHunk;
   index:number;warnings:readonly string[];actions:CompanionReviewActions;
+  mime?:IRenderMimeRegistry;
+  explain?:(context:CompanionExplainContext,signal:AbortSignal,update:(raw:string)=>void)=>Promise<string>;
 }
 export type FileService=Pick<Contents.IManager,'get'|'save'|'rename'|'newUntitled'|'delete'>;
 

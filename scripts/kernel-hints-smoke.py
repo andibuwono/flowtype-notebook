@@ -39,8 +39,8 @@ with sync_playwright() as playwright:
       window.panel=await jupyterapp.commands.execute('docmanager:open',{path:'Synthetic.ipynb',factory:'Notebook'});
       await panel.context.ready;await panel.revealed;
     }""")
-    try: page.get_by_role('button',name='No Kernel',exact=True).click(timeout=3000)
-    except Exception: pass
+    # JupyterLab asks for a kernel first; its dialog would cover the card.
+    page.locator('.jp-Dialog-footer button',has_text='No Kernel').click(timeout=15000)
     page.evaluate("""async()=>{
       await panel.sessionContext.changeKernel({name:'python3'});
       const kernel=panel.sessionContext.session.kernel;

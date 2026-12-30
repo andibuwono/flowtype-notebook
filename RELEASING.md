@@ -13,7 +13,7 @@ git remote add origin https://github.com/OWNER/REPOSITORY.git
 git push -u origin main
 ```
 
-No remote is assumed or created by the preparation scripts. Frontend build output, local environments, keys, and distribution files are gitignored. CI scans the checkout and release archives for credentials, builds from the committed source and lockfile, injects actual GitHub repository links, and retains a validated wheel and sdist as artifacts. The README uses a checked-in screenshot from a synthetic notebook. During the CI build, its image and documentation links are rewritten to the release commit for display on PyPI. Run the repository metadata script in a disposable checkout when previewing that transformation locally. Research files are not included in Python distributions.
+No remote is assumed or created by the preparation scripts. Frontend build output, local environments, keys, and distribution files are gitignored. CI scans the checkout and release archives for credentials, builds from the committed source and lockfile, injects actual GitHub repository links, and retains a validated wheel and sdist as artifacts. The README uses checked-in screenshots and links to the design/release docs. During the CI build, its images and documentation links are rewritten to the release commit for display on PyPI. Run the repository metadata script in a disposable checkout when previewing that transformation locally. Research files are not included in Python distributions.
 
 ## 2. Configure Trusted Publishing
 

@@ -11,7 +11,14 @@ export class LiveMarkdown {
   }
   async render(markdown:string,valid:()=>boolean=()=>true):Promise<void>{
     await this.view.render(markdown);if(!valid())return;
-    const next=this.view.renderer.node;this.decorate(next);
+    const next=this.view.renderer.node;
+    // Wide tables scroll sideways inside their own container instead of squeezing columns.
+    for(const table of [...next.querySelectorAll('table')]){
+      if(table.closest('.ft-table-scroll'))continue;
+      const wrap=document.createElement('div');wrap.className='ft-table-scroll';
+      table.before(wrap);wrap.append(table);
+    }
+    this.decorate(next);
     const blocks=Array.from(next.childNodes);let same=0;
     while(same<blocks.length&&same<this.node.childNodes.length&&this.node.childNodes[same].isEqualNode(blocks[same]))same++;
     while(this.node.childNodes.length>same)this.node.lastChild!.remove();

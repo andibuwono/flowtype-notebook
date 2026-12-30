@@ -1,7 +1,8 @@
 import {afterEach,it,expect,vi} from 'vitest';
 import {OpenAICompatibleProvider} from '../src/providers/OpenAICompatibleProvider';
 import {runPiAsk,type PiAskOptions} from '../src/PiAsk';
-import {captureTargets,askPrompt,askSystemPrompt} from '../src/notebookEdits';
+import {captureTargets,askPrompt} from '../src/notebookEdits';
+import {notebookAskSystem} from '../src/AskPrompts';
 import {OctaProvider} from '../src/providers/OctaProvider';
 import {PrivacyProvider} from '../src/privacy/PrivacyProvider';
 import {PRIVACY_DEFAULTS} from '../src/privacy/PII';
@@ -85,7 +86,7 @@ it('waits for independent usage verification before returning even a valid plain
 it.each(['tool','plain'])('handles a large cell as Markdown and compact %s edits without echoing the cell',async protocol=>{
  const source='owner = "analyst@example.test"\nvalue = 1\n'+'# unchanged\n'.repeat(4000),selected=captureTargets([{id:'large',type:'code',source},{id:'keep',type:'markdown',source:'# Leave intact'}],[0,1]);
  const proposal={edits:[{id:'large',changes:[{find:'value = 1',replace:'value = 2'}]}]},f=options(128000),update=vi.fn();
- f.value.targets=selected;f.value.purpose='edit';f.value.systemPrompt=askSystemPrompt(selected);f.value.prompt=askPrompt('Update value',selected,undefined,[],[],'edit',{language:'python',contextWindow:128000,maxTokens:80});f.value.onUpdate=update;
+ f.value.targets=selected;f.value.purpose='edit';f.value.systemPrompt=notebookAskSystem('edit',selected,'pi');f.value.prompt=askPrompt('Update value',selected,undefined,[],[],'edit',{language:'python',contextWindow:128000,maxTokens:80});f.value.onUpdate=update;
  f.value.provider=new PrivacyProvider(f.value.provider,PRIVACY_DEFAULTS,undefined,'synthetic-private-key');
  vi.stubGlobal('fetch',vi.fn(async(_url,init)=>{
   const body=JSON.parse(init.body),content=body.messages.find((row:{role:string})=>row.role==='user').content,prompt=JSON.parse(typeof content==='string'?content:content.map((part:{text:string})=>part.text).join(''));

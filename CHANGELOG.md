@@ -1,15 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - New look for Ask, Explain, suggestions, settings and history that follows the JupyterLab theme, with separate icons for Ask and Explain.
 - Changes stream in place, line by line, in cells and in files. With several cells, apply or discard each one or all together.
 - Settings has one window with Connection, Privacy, Guidance, Usage and History. View a connection without switching to it.
 - Undo the latest change from its message, and go to a changed cell from History.
 - Phones and short screens get a compact 36px touch layout, icon-only headers, bottom-docked actions and buttons that stay in reach. The FlowType FAB and brand glyph are centered, keyboard insets only apply to focused editing, and saving a connection key returns the prompt without leaving a failure banner behind.
-- Explain is read-only with a follow-up field and a vertical per-cell summary carousel (clickable dots on phones, arrows and matching summary cards on desktop). Cited-cell jumps show the cell summary and a working citation switcher; Fix/Change actions were removed from Explain.
-- Ask change review is consistent across single-cell, multi-cell and multi-hunk files: diff in place, strip/list navigation, collapsed unchanged gaps in files, line numbers, docked Discard/Apply actions, and no duplicate diff in the mobile sheet. Single-cell/multi-cell and desktop/mobile review controls are aligned with the previews.
-- Settings Connection/Privacy/Guidance match the mobile preview: row-level Rename/Remove, full-width Add connection, Remember key/Check connection, Privacy preset editing with Reset to default, and nested Guidance skill Presets.
+- Ask and Explain use focus-aware fisheye vertical carousels on desktop and mobile: the active dot and its neighbors expand while distant dots compress; rails stay content-sized and scroll internally when needed. Explain is read-only with a follow-up field, per-cell summaries and cited-cell jumps; Fix/Change actions were removed from Explain.
+- Ask change review is consistent across single-cell, multi-cell and multi-chunk files: diff in place, chunk/cell cards, collapsed unchanged gaps in files, line numbers, docked Discard/Apply actions, Refine states and no duplicate diff in the card/sheet. Cell progress pills show while Ask is working and clear as soon as the result is ready; desktop Go to cell places the card under the target cell and Back to review returns it to the selected cells.
+- Settings Connection/Privacy/Guidance match the mobile preview: row-level Rename/Remove, full-width Add connection, Remember key/Check connection, Privacy preset editing with Reset to default, nested Guidance skill Presets, compact mobile Usage rows, and History empty state copy.
+- Mobile multi-cell selection uses the shared accept icon for its check marks instead of a text glyph.
+- Companion files reuse the file-editor review card, with Explain, chunk summaries, Back to review and rollback errors.
+- The native JupyterLab status bar shows FlowType unavailable for read-only documents.
+- Refine now continues from the change you are reviewing. Before, notebooks sent only the earlier request, so parts you wanted to keep could change.
+- Ask and Explain follow new, shorter instructions: do what was asked, fix the cause, keep names other cells use, and say when something was not sent.
+- Files have a context switch: selected lines only (the default), earlier lines, nearby lines or the whole file.
+- With a text selection inside a cell, the context switch now also covers the rest of that cell.
+- Each proposed cell shows a short reason for the change.
+- Replies that skip an unchanged cell, or add harmless extra fields, no longer fail.
 - Suggestions on indented blank lines keep the right Python indentation.
 
 ## 0.1.5

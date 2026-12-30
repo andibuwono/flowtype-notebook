@@ -55,7 +55,7 @@ with sync_playwright() as playwright:
         page.locator('.ft-managed-generate').click()
         dialog=page.locator('.ft-companion-review')
         expect(dialog).to_be_visible(timeout=20000)
-        for title in ['New file · helpers.py','Change · requirements.txt','Change · Cell 1 in Synthetic.ipynb']:
+        for title in ['helpers.py','requirements.txt','Cell 1 · Synthetic.ipynb']:
             expect(dialog.get_by_text(title,exact=True)).to_be_visible()
         assert api.get(catalog+'helpers.py',headers=headers).status==404
         assert page.evaluate('panel.content.widgets[0].model.sharedModel.getSource()')==source
@@ -63,21 +63,21 @@ with sync_playwright() as playwright:
     def review_in_editor(title, virtual=False):
         companion = page.locator('.ft-companion-review')
         row = companion.locator('.comprow').filter(has_text=title)
-        row.get_by_role('button', name='Open file').click()
+        row.get_by_role('button', name='Open', exact=True).click()
         if virtual:
             review = page.locator('.ft-companion-file-view .ft-companion-file-review')
         else:
             review = page.locator('.jp-FileEditor .ft-companion-file-review')
         expect(review).to_be_visible(timeout=10000)
         path = 'helpers.py' if virtual else 'requirements.txt'
-        visitbar = review.locator('.ft-visitbar')
-        expect(visitbar).to_contain_text(path.split('/')[-1])
-        expect(visitbar).to_contain_text('Line')
-        expect(visitbar).to_contain_text('+')
+        panel = review.locator('.ft-companion-file-panel')
+        expect(panel.locator('.ft-head')).to_contain_text('Line')
+        expect(panel.locator('.ft-changeinfo')).to_contain_text(path.split('/')[-1] if virtual else 'Line')
+        expect(panel.locator('.ft-changeinfo .ft-diffstat')).to_be_visible()
         expect(review.locator('.ft-hunkbar')).to_have_count(0)
-        expect(review.get_by_role('button', name='Back to review', exact=True)).to_be_visible()
-        expect(visitbar.get_by_role('button', name='Discard change', exact=True)).to_be_visible()
-        expect(visitbar.get_by_role('button', name='Apply change', exact=True)).to_be_visible()
+        expect(panel.get_by_role('button', name='Back to review', exact=True)).to_be_visible()
+        expect(panel.get_by_role('button', name='Discard change', exact=True)).to_be_visible()
+        expect(panel.get_by_role('button', name='Apply change', exact=True)).to_be_visible()
         if virtual:
             assert api.get(catalog+'helpers.py', headers=headers).status == 404
         else:
@@ -92,15 +92,15 @@ with sync_playwright() as playwright:
 
     # Main card summary: open existing and new companion files, then return to the card.
     first = generate()
-    back_to_review(review_in_editor('Change · requirements.txt'))
-    back_to_review(review_in_editor('New file · helpers.py', virtual=True))
+    back_to_review(review_in_editor('requirements.txt'))
+    back_to_review(review_in_editor('helpers.py', virtual=True))
     assert api.get(catalog+'requirements.txt', headers=headers).json()['content'] == initial
     assert api.get(catalog+'helpers.py', headers=headers).status == 404
     first.get_by_role('button', name='Discard all').click()
 
     # File review Discard change uses the same atomic discard flow.
     second = generate()
-    review = review_in_editor('New file · helpers.py', virtual=True)
+    review = review_in_editor('helpers.py', virtual=True)
     review.get_by_role('button', name='Discard change', exact=True).click()
     expect(page.locator('.ft-companion-file-review')).to_have_count(0)
     assert api.get(catalog+'helpers.py', headers=headers).status == 404
@@ -124,7 +124,7 @@ with sync_playwright() as playwright:
     expect(reopened).to_be_visible(timeout=10000)
     reopened.fill('Move clean into helpers.py and update requirements.txt')
     fourth = generate()
-    review = review_in_editor('Change · requirements.txt')
+    review = review_in_editor('requirements.txt')
     review.get_by_role('button', name='Apply change', exact=True).click()
     page.wait_for_function('s=>panel.content.widgets[0].model.sharedModel.getSource()===s',arg=replacement)
     assert api.get(catalog+'helpers.py',headers=headers).json()['content']==module

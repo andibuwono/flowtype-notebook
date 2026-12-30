@@ -2,7 +2,7 @@ import type { INotebookTracker,NotebookPanel } from '@jupyterlab/notebook';
 import type { IDisposable } from '@lumino/disposable';
 import {COMPACT} from './Compact';
 import { flowTypeGlyph } from './icons/FlowTypeIcon';
-import {button,iconButton,setButton} from './icons/icons';
+import {button,icon,iconButton,setButton} from './icons/icons';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',className=''):HTMLElementTagNameMap[K]=>{const node=document.createElement(tag);if(text)node.textContent=text;if(className)node.className=className;return node as HTMLElementTagNameMap[K];};
 
@@ -132,6 +132,16 @@ export class CellAskButton implements IDisposable {
     const count=this.selectedCount();
     this.selectText.textContent=count?`${count} selected`:'Select cells to include';
     this.selectAsk.disabled=this.selectExplain.disabled=count===0;
+    this.paintSelectionChecks();
+  }
+  private paintSelectionChecks():void{
+    const notebook=this.panel?.content;if(!notebook)return;
+    if(!this.selecting){for(const mark of notebook.node.querySelectorAll('.ft-cell-select-mark'))mark.remove();return;}
+    for(const cell of notebook.node.querySelectorAll<HTMLElement>('.jp-Cell')){
+      let mark=cell.querySelector<HTMLElement>(':scope > .ft-cell-select-mark');
+      if(!mark){mark=element('span','','ft-cell-select-mark');mark.setAttribute('aria-hidden','true');mark.append(icon('accept'));cell.append(mark);}
+      mark.classList.toggle('selected',cell.matches('.jp-mod-selected,.jp-mod-active'));
+    }
   }
   private setSelecting(value:boolean,clear=true):void{
     if(this.selecting===value)return;
@@ -146,7 +156,7 @@ export class CellAskButton implements IDisposable {
     this.updateSelectionBar();
     this.schedule();
   }
-  private schedule=():void=>{if(this.frame||this.isDisposed)return;this.frame=requestAnimationFrame(()=>{this.frame=0;this.position();});};
+  private schedule=():void=>{if(this.frame||this.isDisposed)return;this.frame=requestAnimationFrame(()=>{this.frame=0;this.position();this.paintSelectionChecks();});};
   refresh():void{this.schedule();}
   private detach():void{if(this.node.parentElement)this.node.remove();}
   private attach(parent:HTMLElement,first:boolean):void{
@@ -220,6 +230,7 @@ export class CellAskButton implements IDisposable {
     this.panelCleanup?.();this.panelCleanup=undefined;
     window.removeEventListener('scroll',this.schedule,true);window.removeEventListener('resize',this.schedule);
     if(this.selecting)this.panel?.content.node.classList.remove('ft-mobile-selecting');
+    for(const mark of this.panel?.content.node.querySelectorAll('.ft-cell-select-mark')??[])mark.remove();
     if(this.frame)cancelAnimationFrame(this.frame);
     this.closeLauncher();
     this.cellObserver.disconnect();this.sizeObserver.disconnect();this.rail.parentElement?.classList.remove('ft-entry-cell');this.rail.remove();

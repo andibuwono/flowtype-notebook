@@ -23,9 +23,9 @@ it('keeps multiple cells separate and accepts results by stable identity',()=>{
  expect(targets[0].selected).toBe(cells[0].source);
  expect(cells[2].source).toBe('keep = True');
 });
-it('rejects missing, duplicate, foreign, and truncated multi-cell responses',()=>{
+it('rejects duplicate, foreign, and truncated multi-cell responses',()=>{
  const targets=captureTargets(cells,[0,1]);
- for(const raw of ['{"edits":[','{"edits":[{"id":"a","source":"x"}]}','{"edits":[{"id":"a","source":"x"},{"id":"a","source":"y"}]}','{"edits":[{"id":"a","source":"x"},{"id":"z","source":"y"}]}'])expect(()=>parseEdits(raw,targets)).toThrow();
+ for(const raw of ['{"edits":[','{"edits":[{"id":"a","source":"x"},{"id":"a","source":"y"}]}','{"edits":[{"id":"a","source":"x"},{"id":"z","source":"y"}]}'])expect(()=>parseEdits(raw,targets)).toThrow();
 });
 it('rejects edits after a cell changes, moves, or is deleted',()=>{
  const targets=captureTargets(cells,[0,1]);

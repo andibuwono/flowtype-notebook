@@ -2,7 +2,7 @@ import {lineCounts,lineDiff} from './diff';
 import {element} from './dom';
 import type {EditHistory,HistoricalEdit} from './EditHistory';
 import {counts} from './CellStrip';
-import {button,icon} from './icons/icons';
+import {button} from './icons/icons';
 import {changeList} from './LineReview';
 
 export interface HistoryActions {revert:(entry:HistoricalEdit)=>void|Promise<void>;goTo:(entry:HistoricalEdit,cellId:string)=>void|Promise<void>}
@@ -16,8 +16,10 @@ export function historyView(history:EditHistory,actions:HistoryActions):{node:HT
   const refresh=()=>{
     const entries=history.all,entry=entries.find(item=>item.id===selected)??entries[0];
     if(!entry){
-      const empty=element('div','','ft-empty');empty.append(icon('history'),element('h3','No changes yet'),element('p','Changes you apply from Ask appear here, and you can undo them.'));
-      node.replaceChildren(empty);return;
+      const empty=element('div','','ft-split ft-history-empty'),aside=element('aside'),main=element('div','','ft-main'),card=element('div','','rulecard');
+      aside.append(element('span','No edits yet','ft-meta'));
+      card.append(element('b','No edits yet in this session'),element('span','Applied changes appear here with their diffs and Undo. History keeps up to 100 changes for this tab only and clears on reload.'));
+      main.append(card);empty.append(aside,main);node.replaceChildren(empty);return;
     }
     selected=entry.id;
     const split=element('div','','ft-split'),aside=element('aside'),list=element('div','','ft-list'),main=element('div','','ft-main');list.setAttribute('role','group');list.setAttribute('aria-label','Changes');
@@ -40,7 +42,7 @@ export function historyView(history:EditHistory,actions:HistoryActions):{node:HT
     for(const change of changes){
       const block=element('div','','ft-change'),line=element('div','','ft-row'),lines=lineDiff(change.before,change.after),{added,removed}=lineCounts(lines);
       line.append(element('b',change.label,'ft-strong'),counts(added,removed));
-      if(change.id&&!entry.structural){const go=button('Go to cell','quiet','jump');go.onclick=()=>void actions.goTo(entry,change.id);line.append(go);}
+      if(change.id&&!entry.structural){const go=button('Go to cell','quiet');go.onclick=()=>void actions.goTo(entry,change.id);line.append(go);}
       block.append(line,changeList(lines));main.append(block);
     }
     split.append(aside,main);node.replaceChildren(split);

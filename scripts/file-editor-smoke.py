@@ -92,10 +92,10 @@ with sync_playwright() as pw:
             ret.click()
             page.wait_for_function("document.querySelector('.ft-ask-window')?.dataset.targetVisible==='true'")
         else:
-            floating=page.locator('.ft-file-window[data-placement=floating]')
-            expect(floating).to_be_visible()
-            floating.get_by_role('button',name='Return to lines').click()
-            expect(floating).to_have_count(0)
+            fab=page.locator('.ft-focus-fab')
+            expect(fab).to_be_visible()
+            fab.click()
+            expect(fab).to_be_hidden()
         expect(dialog.get_by_role('tab',name='Ask' if mode=='Edit' else 'Explain',exact=True)).to_have_attribute('aria-selected','true')
         dialog.get_by_role('textbox').fill('Calculate the total for all units.' if mode=='Edit' else 'What does this mean?')
         if mode=='Edit':
@@ -110,10 +110,12 @@ with sync_playwright() as pw:
             expect(page.locator('.ft-file-review .ft-managed-add .ft-managed-code')).to_have_text(replacement)
             assert page.evaluate('ed.model.sharedModel.getSource()')==source+'e'+following
             page.evaluate('ed.editor.scrollDOM.scrollTop=ed.editor.scrollDOM.scrollHeight')
-            actions=page.locator('.ft-ask-window[data-placement=sheet] .ft-file-phone-actions' if phone else '.ft-file-window[data-placement=floating] .ft-file-phone-actions')
+            actions=page.locator('.ft-ask-window[data-placement=sheet] .ft-file-phone-actions' if phone else '.ft-file-window .ft-file-phone-actions')
             expect(actions.get_by_role('button',name='Apply change',exact=True)).to_be_visible()
             if not phone:
-                page.wait_for_function("!document.querySelector('.ft-ask-home') || document.querySelector('.ft-ask-home').getBoundingClientRect().height<1")
+                fab=page.locator('.ft-focus-fab')
+                expect(fab).to_be_visible()
+                fab.click(); expect(fab).to_be_hidden()
             actions.get_by_role('button',name='Apply change',exact=True).click()
             expect(dialog).to_have_count(0)
             assert page.evaluate('ed.model.sharedModel.getSource()').endswith(replacement+following)

@@ -38,7 +38,7 @@ packages = ["flowtype_notebook"]
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
 artifacts = ["flowtype_notebook/labextension/**"]
-include = ["docs/images/notebook-review.png", "src", "style", "schema", "scripts", "tests", "flowtype_notebook", "jupyter-config", "package.json", "package-lock.json", "tsconfig.json", "webpack.config.cjs", "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.json", "RELEASING.md", "DEVELOPMENT.md", "AGENTS.md", "CHANGELOG.md"]
+include = ["docs/images", "docs/DESIGN.md", "src", "style", "schema", "scripts", "tests", "flowtype_notebook", "jupyter-config", "package.json", "package-lock.json", "tsconfig.json", "webpack.config.cjs", "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.json", "RELEASING.md", "DEVELOPMENT.md", "AGENTS.md", "CHANGELOG.md"]
 exclude = ["/.mobile-server/**", "/node_modules/**", "/.venv/**", "/ui-artifacts/**", "/research/**", "**/__pycache__/**", "**/*.pyc", ".env", ".env.*"]
 
 # A clean source checkout builds the frontend. Published sdists already contain
