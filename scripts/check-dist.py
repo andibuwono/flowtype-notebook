@@ -29,10 +29,12 @@ with zipfile.ZipFile(wheels[0]) as wheel:
     assert metadata['Description-Content-Type'].startswith('text/markdown')
     description = metadata.get_payload()
     readme = (root / 'README.md').read_text()
-    images = re.findall(r'!\[[^\]]*\]\((docs/images/[^) \t]+\.png)\)', readme)
-    assert 'docs/images/notebook-review.png' in images, 'Missing hero screenshot in README'
     repository = os.environ.get('GITHUB_REPOSITORY')
     revision = os.environ.get('GITHUB_SHA', 'HEAD')
+    # In CI, configure-repository.py has already pinned the README links to the revision.
+    hosted = re.escape(f'https://raw.githubusercontent.com/{repository}/{revision}/')
+    images = re.findall(rf'!\[[^\]]*\]\((?:{hosted})?(docs/images/[^) \t]+\.png)\)', readme)
+    assert 'docs/images/notebook-review.png' in images, 'Missing hero screenshot in README'
     for image_path in images:
         image_target = f'https://raw.githubusercontent.com/{repository}/{revision}/{image_path}' if repository else image_path
         if repository:
